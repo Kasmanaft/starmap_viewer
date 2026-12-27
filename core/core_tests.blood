@@ -1,0 +1,24 @@
+namespace core
+
+test "only files inside the Starmap folders are served" {
+    assert file_for("/s", "/Pages/Home.md") == Option.Some("/s/Pages/Home.md")
+    assert file_for("/s", "/Pages/../secret") is .None
+    assert file_for("/s", "/.git/config") is .None
+    assert file_for("/s", "/AGENTS.md") is .None
+}
+
+test "a save never overwrites a page that changed on disk" {
+    provide { std.sys.Host } {
+        let dir = std.test.TempDir.with_prefix("starmap")?
+        defer std.test.TempDir.close_quiet(move dir)
+        let path = dir.join("Star gates.md")?
+        std.sys.write_text(path, "One.\n")?
+        save(path, "One.\n", "Two.\n")?
+        assert std.sys.Fs.read_text(path)? == "Two.\n"
+        std.sys.write_text(path, "An agent wrote this.\n")?
+        let refused = try { save(path, "Two.\n", "Three.\n")?; false } catch { ChangedOnDisk { .. } => true, _ => ? }
+        assert refused
+        assert std.sys.Fs.read_text(path)? == "An agent wrote this.\n"
+        assert std.sys.Fs.list(dir.path())?.len() == 1
+    }
+}

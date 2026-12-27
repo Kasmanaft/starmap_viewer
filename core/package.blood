@@ -1,0 +1,4 @@
+/// The rules for the Starmap folder, without any interface code.
+Package {
+    name: "core"
+}

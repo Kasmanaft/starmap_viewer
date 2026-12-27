@@ -1,0 +1,11 @@
+.DS_Store
+/build/
+/editor/dist/
+node_modules/
+.blood/
+
+# The working copy of the Starmap folder. Its pages, pictures and models stay out of Git.
+/Starmap copy/
+
+# The first feasibility test.
+/blood-check/

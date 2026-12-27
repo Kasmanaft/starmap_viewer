@@ -1,0 +1,26 @@
+/* Sizes and spacing from section 5 of SPEC.md. */
+:root { color-scheme: light dark; --line: color-mix(in srgb, CanvasText 12%, transparent); --quiet: color-mix(in srgb, CanvasText 55%, transparent); }
+body { margin: 0; font: 15px/1.55 -apple-system, sans-serif; color: color-mix(in srgb, CanvasText 88%, transparent); background: Canvas; }
+main { max-width: 700px; margin: 0 auto; padding: 20px 40px 80px; }
+.ProseMirror { outline: none; }
+h1, h2, h3 { line-height: 1.25; font-weight: 600; text-wrap: balance; }
+h1 { font-size: 28px; font-weight: 700; margin: 0 0 12px; }
+h2 { font-size: 20px; margin: 36px 0 8px; }
+h3 { font-size: 16px; margin: 26px 0 6px; }
+p { margin: 0 0 12px; }
+ul, ol { margin: 0 0 12px; padding-left: 22px; }
+li { margin: 4px 0; }
+li p { margin: 0; }
+li::marker { color: var(--quiet); }
+a { color: -apple-system-control-accent; text-decoration: none; }
+a:hover { text-decoration: underline; }
+code { font: 0.9em ui-monospace; }
+img { display: block; width: 100%; border-radius: 8px; margin: 20px 0; }
+table { display: block; overflow-x: auto; border-collapse: collapse; margin: 12px 0 20px; font-variant-numeric: tabular-nums; }
+tbody { display: table; width: 100%; }
+th, td { text-align: left; vertical-align: top; padding: 7px 20px 7px 0; border-bottom: 1px solid var(--line); }
+th { font-weight: 500; color: var(--quiet); }
+th p, td p { margin: 0; }
+li[data-item-type=task] { list-style: none; position: relative; }
+li[data-item-type=task]::before { content: ''; position: absolute; left: -21px; top: 5px; width: 12px; height: 12px; border: 1px solid var(--quiet); border-radius: 4px; }
+li[data-checked=true]::before { background: -apple-system-control-accent; border-color: transparent; }

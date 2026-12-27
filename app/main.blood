@@ -1,0 +1,230 @@
+/// Starmap Wiki. Blood draws the sidebar and the toolbar, and a web view shows the page.
+namespace app
+
+extern service Web {
+    fn open(host: u64) -> i32 = "web_open"
+    fn place(x: f32, y: f32, w: f32, h: f32, visible: u32) = "web_place"
+    fn show(path: [u8]) = "web_show"
+    fn reply(task: u64, mime: [u8], data: [u8], status: i32) = "web_reply"
+    fn news() -> u32 = "web_news"
+    fn resources(mut into: [u8]) -> u64 = "web_resources"
+    fn is_dark() -> u32 = "web_is_dark"
+    fn accent() -> u32 = "web_accent"
+}
+
+priv const SIDEBAR_W: f32 = 220.0
+priv const TOOLBAR_H: f32 = 52.0
+priv const PAGE_SLOT: u32 = 1
+
+@derive(Copy, Eq)
+enum Msg { Open(u64), ToggleSidebar, News }
+
+struct Item {
+    name: str
+    path: str
+    header: bool
+}
+
+struct State {
+    items: Vec<Item>
+    open: u64 = 0
+    sidebar: bool = true
+    dark: bool = false
+    accent: u32 = 0
+    /// The layout changed, so the web view has to move after the next frame.
+    settle: bool = true
+}
+
+/// Where the page's own files are: inside the app, or in the project while developing.
+fn editor_dir() -> str needs { std.sys.Env, Web } fails { std.Malformed } {
+    if std.sys.Env.var("STARMAP_EDITOR") is .Some(dir) { return dir }
+    let path = std.buf.filled<u8>(1024, 0)
+    let into: [u8] = std.buf.slice_mut<u8>(mut path, 0, 1024)
+    let n = Web.resources(mut into)
+    if n == 0 { "editor/dist" } else { std.bytes.to_str(into[..n])? }
+}
+
+fn root() -> str needs { std.sys.Env } { std.sys.Env.var("STARMAP_ROOT") ?? "Starmap copy" }
+
+fn answer(path: str, task: u64) needs { std.sys.Fs, std.sys.Env, Web } fails { std.sys.IoError, std.Malformed } {
+    let file = if path.starts_with("/editor/") && !path.contains("..") {
+        "${editor_dir()?}/${path["/editor/".len()..]}"
+    } else {
+        let .Some(inside) = core.file_for(root(), path) else {
+            Web.reply(task, "text/plain", "", 403)
+            return
+        }
+        move inside
+    }
+    Web.reply(task, core.mime(file), std.sys.Fs.read(file)?, 200)
+}
+
+/// The web view asks for a file.
+@export("wiki_request")
+pub fn on_request(path: [u8], task: u64) {
+    provide { std.sys.Host, Web } {
+        try { answer(std.bytes.to_str(path)?, task)? } catch {
+            std.sys.IoError { path: file, .. } => {
+                std.sys.Stdio.eprintln("cannot read $file")
+                Web.reply(task, "text/plain", "", 404)
+            }
+            std.Malformed { .. } => Web.reply(task, "text/plain", "", 400)
+        }
+    }
+}
+
+/// The page was edited. Returns 0 once it is saved, 1 if the file changed on disk, 2 on any other failure.
+@export("wiki_save")
+pub fn on_save(path: [u8], opened: [u8], text: [u8]) -> i32 {
+    provide { std.sys.Host } {
+        try {
+            let .Some(file) = core.file_for(root(), std.bytes.to_str(path)?) else { return 2 }
+            core.save(file, std.bytes.to_str(opened)?, std.bytes.to_str(text)?)?
+            0
+        } catch {
+            core.ChangedOnDisk { .. } => 1
+            std.sys.IoError { path: file, .. } => {
+                std.sys.Stdio.eprintln("cannot save $file")
+                2
+            }
+            std.Malformed { .. } => 2
+        }
+    }
+}
+
+fn add_folder(folder: str, mut items: Vec<Item>) needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    let entries = std.sys.Fs.list("${root()}/$folder")?
+    entries.sort_by { a, b => a.name.cmp(b.name) }
+    for e in entries {
+        if e.name.ends_with(".md") && !e.name.starts_with(".") {
+            items.push(Item { name: e.name[..e.name.len() - 3].clone(), path: "/$folder/${e.name}", header: false })
+        }
+    }
+}
+
+fn pages() -> Vec<Item> needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    let items: Vec<Item> = []
+    add_folder("Pages", mut items)?
+    for group in ["Ships", "Technology"] {
+        items.push(Item { name: group.clone(), path: "", header: true })
+        add_folder("Pages/$group", mut items)?
+    }
+    items
+}
+
+fn ink(dark: bool, alpha: f32) -> ui.Color { ui.Color.from_rgb(if dark { 0xffffff } else { 0x000000 }, alpha) }
+
+fn draw(s: State, mut v: ui.View<Msg>) {
+    let text = v.style(ui.Style { font: ui.Font.sized(13.0, ui.FACE_REGULAR), color: .Some(ink(s.dark, 0.85)) })
+    let header = v.style(ui.Style { font: ui.Font.sized(11.0, ui.FACE_SEMIBOLD), color: .Some(ink(s.dark, 0.5)), pad: ui.Insets { left: 8.0, top: 14.0, right: 8.0, bottom: 4.0 } })
+    let title = v.style(ui.Style { font: ui.Font.sized(15.0, ui.FACE_SEMIBOLD), color: .Some(ink(s.dark, 0.85)) })
+    let button = v.style(ui.Style { radius: 6.0, hover_bg: .Some(ink(s.dark, 0.06)), pressed_bg: .Some(ink(s.dark, 0.12)) })
+    let quiet = ui.IconTint.Color { color: ink(s.dark, 0.6) }
+    let tint = ui.IconTint.Color { color: ui.Color.from_rgb(s.accent, 1.0) }
+    let row = ui.Style { radius: 6.0, pad: ui.Insets.xy(8.0, 0.0) }
+    let plain = v.style(row)
+    let chosen = v.style(ui.Style { bg: .Some(ink(s.dark, 0.1)), ..row })
+    // The same colour as the page, so that the toolbar and the page look like one sheet.
+    let paper = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(if s.dark { 0x1e1e1e } else { 0xffffff }, 1.0)) })
+    v.row("window", ui.Box { h: .Fill }) { mut v =>
+        if s.sidebar {
+            v.col("sidebar", ui.Box { w: .Fixed(SIDEBAR_W), h: .Fill, pad: ui.Insets { left: 10.0, top: TOOLBAR_H, right: 10.0, bottom: 10.0 } }) { mut v =>
+                for i in 0..s.items.len() {
+                    if s.items[i].header {
+                        v.text("h$i", s.items[i].name, header)
+                    } else {
+                        v.row_ix(i, ui.Box { h: .Fixed(28.0), align: .Center, gap: 6.0, style: if i == s.open { chosen } else { plain } }) { mut v =>
+                            v.on_click(.Open(i))
+                            v.system_symbol("icon", "doc.text", 18.0, 13.0, 0, tint)
+                            v.text("name", s.items[i].name, text)
+                        }
+                    }
+                }
+            }
+        }
+        v.col("content", ui.Box { h: .Fill, style: paper }) { mut v =>
+            v.row("toolbar", ui.Box { h: .Fixed(TOOLBAR_H), align: .Center, gap: 10.0, pad: ui.Insets { left: if s.sidebar { 14.0 } else { 90.0 }, top: 0.0, right: 14.0, bottom: 0.0 } }) { mut v =>
+                v.row("toggle", ui.Box { w: .Fixed(30.0), h: .Fixed(28.0), align: .Center, justify: .Center, style: button }) { mut v =>
+                    v.on_click(.ToggleSidebar)
+                    v.system_symbol("icon", "sidebar.leading", 22.0, 15.0, 0, quiet)
+                }
+                v.text("title", s.items[s.open].name, title)
+            }
+            v.surface("page", PAGE_SLOT, .Fill, .Fill)
+        }
+    }
+    v.key(ui.KeyIn.Char { ch: 's' }, ui.Mods { cmd: true, ctrl: true }, .ToggleSidebar)
+}
+
+fn on(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) needs { Web } {
+    match msg {
+        .Open(i) => {
+            s.open = i
+            Web.show(s.items[i].path)
+        }
+        .ToggleSidebar => { s.sidebar = !s.sidebar }
+        .News => {
+            let _ = Web.news()
+            s.dark = Web.is_dark() == 1
+            s.accent = Web.accent()
+        }
+    }
+    s.settle = true
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, ui.WindowHost, Web } {
+        let items = try { pages()? } catch { std.sys.IoError { path, .. } => {
+            std.sys.Stdio.eprintln("cannot read $path")
+            return 1
+        } }
+        if items.is_empty() {
+            std.sys.Stdio.eprintln("no pages in ${root()}/Pages")
+            return 1
+        }
+        // For checking the looks of one page.
+        let first = std.sys.Env.var("STARMAP_PAGE") ?? "Home"
+        let open: u64 = 0
+        for i in 0..items.len() { if items[i].name == first && !items[i].header { open = i } }
+        let s = State { items: move items, open, sidebar: std.sys.Env.var("STARMAP_NO_SIDEBAR") is .None, dark: Web.is_dark() == 1, accent: Web.accent() }
+        let r = ui.app.Runner.open<ui.app.Main, Msg>()
+        defer r.close()
+        let news: i32 = -1
+        while r.next(
+            mut s,
+            { s, mut sh =>
+                sh.window_with(ui.app.MAIN, "Starmap Wiki", ui.app.WindowSpec {
+                    kind: .Standard {
+                        initial_size: ui.app.Size { w: 1080.0, h: 760.0 }
+                        min: .Some(ui.app.Size { w: 640.0, h: 400.0 })
+                        toolbar: .Unified { sidebar_w: if s.sidebar { SIDEBAR_W } else { 0.0 } }
+                    }
+                    theme: if s.dark { .Dark } else { .Light }
+                })
+                if news >= 0 { sh.fd(news, .News) }
+            },
+            { _, s, mut v => draw(s, mut v) },
+            { mut s, move msg, mut cmds => on(mut s, msg, mut cmds) },
+        ) {
+            if news < 0 && r.is_open(ui.app.MAIN) {
+                news = Web.open(r.window_handle(ui.app.MAIN))
+                Web.show(s.items[s.open].path)
+                r.wake_now()
+            }
+            if r.find_slot(ui.app.MAIN) is .Some(ix) {
+                let leased = r.take_slot(ix)
+                if move leased is .Some(slot) {
+                    if slot.session.scene.surface(PAGE_SLOT) is .Some(p) {
+                        Web.place(p.rect.x, p.rect.y, p.rect.w, p.rect.h, if p.visible { 1 } else { 0 })
+                    }
+                    r.restore_slot(ix, move slot)
+                }
+            }
+            if s.settle {
+                s.settle = false
+                r.wake_now()
+            }
+        }
+        0
+    }
+}
