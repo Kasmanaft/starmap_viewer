@@ -43,7 +43,7 @@ Click in a page and type. It is saved by itself. Select text for headings, bold,
 
 Type `[[` and part of a name to link to a page, picture, model or plan, or to make a new page. The file gets an ordinary Markdown link. You can also drag a picture in from Finder.
 
-![Typing [[ shows a list of pages and pictures to link to](docs/link.webp)
+![A list of pages and pictures to link to, below the typed text](docs/link.webp)
 
 ### 4. Look around
 
