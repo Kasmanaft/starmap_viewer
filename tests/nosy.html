@@ -5,7 +5,7 @@ Promise.all([
   attempt('network', () => fetch('https://example.com/', { mode: 'no-cors' })),
   attempt('files', () => fetch('starmap://folder/Pages/Home.md')),
   attempt('app', () => webkit.messageHandlers.act.postMessage({ do: 'pick', file: null })),
-  attempt('save', () => webkit.messageHandlers.save.postMessage({ path: '/Pages/Home.md', opened: '', text: '' })),
+  attempt('save', () => webkit.messageHandlers.write.postMessage({ how: 'save', path: '/Pages/Home.md', opened: '', text: '' })),
   attempt('page', () => parent.document.title),
 ]).then(r => parent.postMessage(r.join(', '), '*'))
 </script>

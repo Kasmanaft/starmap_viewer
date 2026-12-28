@@ -1,0 +1,101 @@
+js wiki.go('/Pages/Technology/Star gates.md')
+wait 0.5
+sh xattr -w com.apple.metadata:_kMDItemUserTags tag "$GATES"; stat -f %B "$GATES" > "$STARMAP_ROOT/born"
+click article p
+js getSelection().modify('move', 'forward', 'paragraphboundary')
+type  A zebra.
+sh cmp -s "$GATES" "$ORIGINAL" && echo not saved while typing
+wait 1.2
+sh diff "$ORIGINAL" "$GATES" | grep '^>' | grep -c zebra; diff "$ORIGINAL" "$GATES" | grep -c '^[<>]'
+sh xattr "$GATES" | grep -c Tags; [ "$(stat -f %B "$GATES")" = "$(cat "$STARMAP_ROOT/born")" ] && echo same creation date; ls -A "$STARMAP_ROOT/Pages/Technology" | wc -l
+sh cd "$STARMAP_BACKUPS" && find . -type f && cmp */Pages/Technology/"Star gates.md" "$ORIGINAL" && echo the backup is the original
+key z cmd
+wait 1.2
+sh cmp "$GATES" "$ORIGINAL" && echo identical after undo
+js scrollTo(0, 900) ?? 'scrolled'
+wait 0.3
+js window.was = scrollY, 'measured'
+click 600,400
+wait 0.2
+js [scrollY === was, wiki.here(), document.querySelector('.ProseMirror').contains(document.activeElement), getSelection().anchorNode.textContent.slice(0, 30)]
+js window.top0 = [...document.querySelector('.ProseMirror').children].find(b => b.getBoundingClientRect().top > 0), window.y0 = Math.round(top0.getBoundingClientRect().top), 'measured'
+sh printf 'Agent line one.\n\nAgent line two.\n\n' | cat - "$GATES" > "$GATES.x" && mv "$GATES.x" "$GATES"
+wait 0.7
+js [document.querySelector('.ProseMirror').firstElementChild.textContent, top0.isConnected, Math.abs(top0.getBoundingClientRect().top - y0) < 2, !!document.querySelector('.bar')]
+js scrollTo(0, 0) ?? 'top'
+click article p
+type Mine. 
+sh sed -i '' 's/Agent line two/Agent line 2/' "$GATES"
+wait 0.7
+js document.querySelector('.bar').textContent
+type Still mine. 
+wait 1.2
+sh grep -c 'Agent line 2' "$GATES"; grep -c 'Mine' "$GATES"
+click .bar button:nth-of-type(3)
+js [...document.querySelectorAll('.compare mark')].map(m => m.textContent)
+js wiki.go('/Pages/Home.md')
+wait 0.5
+js [wiki.here(), !!document.querySelector('.bar')]
+key [ cmd
+wait 0.5
+js [document.querySelector('.bar').textContent.slice(0, 35), document.querySelector('article').textContent.includes('Still mine')]
+click .bar button:nth-of-type(1)
+wait 0.4
+js [!!document.querySelector('.bar')]
+sh grep -c 'Still mine' "$GATES"; cd "$STARMAP_BACKUPS" && grep -rl 'Agent line 2' .
+type One more. 
+sh sed -i '' 's/Agent line two/Agent line 3/' "$GATES"
+wait 0.7
+click .bar button:nth-of-type(2)
+wait 0.4
+js [!!document.querySelector('.bar'), document.querySelector('article').textContent.includes('Agent line 3'), document.querySelector('article').textContent.includes('One more')]
+sh cd "$STARMAP_BACKUPS" && grep -rl 'One more' .
+type Quick. 
+sh cp "$GATES" "$STARMAP_ROOT/keep.md"; echo Oops >> "$GATES"
+wait 0.6
+js document.querySelector('.bar').textContent.slice(0, 35)
+sh cp "$STARMAP_ROOT/keep.md" "$GATES"
+wait 0.8
+js [!!document.querySelector('.bar')]
+sh grep -c 'Quick' "$GATES"
+type Locked. 
+sh chmod 555 "$STARMAP_ROOT/Pages/Technology"
+wait 1.2
+js document.querySelector('.bar').textContent
+sh chmod 755 "$STARMAP_ROOT/Pages/Technology"
+click .bar button
+wait 0.3
+js [!!document.querySelector('.bar')]
+sh grep -c 'Locked' "$GATES"
+type Gone. 
+sh rm "$GATES"
+wait 0.6
+js document.querySelector('.bar').textContent
+click .bar button:nth-of-type(1)
+wait 0.4
+sh grep -c 'Gone' "$GATES"
+sh rm "$GATES"; printf '# Asteroid\n\nMade by an agent.\n' > "$STARMAP_ROOT/Pages/Asteroid.md"
+wait 0.7
+js document.querySelector('main').textContent
+click 100,96
+wait 0.5
+js [wiki.here(), document.querySelector('article').textContent]
+click article p
+js getSelection().modify('move', 'forward', 'paragraphboundary')
+type  Seen.
+click 100,68
+wait 0.4
+sh tail -1 "$STARMAP_ROOT/Pages/Asteroid.md"
+sh for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do echo "Agent $i" >> "$STARMAP_ROOT/Pages/Asteroid.md"; sleep 0.07; done &
+click 100,96
+wait 0.3
+click article p
+type While the agent works, I type a longer sentence that takes a moment.
+wait 1.5
+js [document.querySelector('.bar')?.textContent.slice(0, 35), document.querySelector('article').textContent.includes('takes a moment')]
+sh tail -1 "$STARMAP_ROOT/Pages/Asteroid.md"
+click 100,68
+wait 0.4
+click article p
+type Last words. 
+quit

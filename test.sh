@@ -1,7 +1,7 @@
 #!/bin/zsh
 # Runs every test, on throwaway copies of the Starmap folder and in the real window. The editor test
-# opens each page, changes one word in every block and saves. The reader test follows
-# tests/reader.steps with real clicks and keys. ./test.sh --accept stores its answers as expected.
+# opens each page, changes one word in every block and saves. The reader and editing tests follow the
+# steps in tests/ with real clicks and keys. ./test.sh --accept stores their answers as expected.
 set -eu
 cd "${0:A:h}"
 blood=${BLOOD:-$(command -v blood || echo ~/.blood/bin/blood)}
@@ -14,22 +14,46 @@ $blood build app.main --dev -o "$tmp/wiki"
 wait $page
 export STARMAP_EDITOR=$PWD/editor/dist
 
-# The reader. cp -c shares the pictures with the original until one of them changes.
-cp -Rc "Starmap copy" "$tmp/reader"
-cp tests/Gaps.md "$tmp/reader/Pages/"
-cp tests/nosy.html "$tmp/reader/Plans/"
-echo "not a model" > "$tmp/reader/Models/no-preview.blend"
-(cd "$tmp/reader" && find . -type f -exec shasum {} + | sort) > "$tmp/before"
-STARMAP_ROOT=$tmp/reader STARMAP_STEPS=$(<tests/reader.steps) "$tmp/wiki" > "$tmp/reader.txt" || { cat "$tmp/reader.txt"; exit 1; }
-(cd "$tmp/reader" && find . -type f -exec shasum {} + | sort) | diff "$tmp/before" - || { echo "Reading changed a file"; exit 1; }
-if [[ ${1:-} == --accept ]]; then cp "$tmp/reader.txt" tests/reader.expected; fi
-diff tests/reader.expected "$tmp/reader.txt" && echo "Reader test passed, no file changed"
+accept=${1:-}
+copy() {
+    # cp -c shares the pictures with the original until one of them changes.
+    cp -Rc "Test copy" "$tmp/$1"
+    export STARMAP_ROOT=$tmp/$1 STARMAP_BACKUPS=$tmp/$1-backups
+}
+# Follows the steps in a file and compares the answers. The time and the day are different every time.
+follow() {
+    STARMAP_STEPS=$(<tests/$1.steps) "$tmp/wiki" > "$tmp/$1.raw" || { cat "$tmp/$1.raw"; exit 1; }
+    sed -E "s/$(date +%F)/TODAY/g; s/ [0-9]{2}\\.[0-9]{2}\\.[0-9]{2}( [0-9]+)?\\.md/ TIME.md/g" "$tmp/$1.raw" > "$tmp/$1.txt"
+    if [[ $accept == --accept ]]; then cp "$tmp/$1.txt" tests/$1.expected; fi
+    diff tests/$1.expected "$tmp/$1.txt"
+}
 
-# The editor.
-cp -Rc "Starmap copy/Pages" "$tmp/Pages"
-ln -s "$PWD/Starmap copy/Pictures" "$tmp/Pictures"
-STARMAP_ROOT=$tmp STARMAP_SELFTEST=1 "$tmp/wiki" > "$tmp/report.txt" || { cat "$tmp/report.txt"; exit 1; }
+# The editor test needs neither the mouse nor the keyboard, so it runs beside the others.
+copy selftest
+STARMAP_SELFTEST=1 "$tmp/wiki" > "$tmp/report.txt" 2> "$tmp/selftest.err" & selftest=$!
+sleep 1.5
 
+copy reader
+cp tests/Gaps.md "$STARMAP_ROOT/Pages/"
+cp tests/nosy.html "$STARMAP_ROOT/Plans/"
+echo "not a model" > "$STARMAP_ROOT/Models/no-preview.blend"
+sums() { (cd "$STARMAP_ROOT" && find . -type f -exec shasum {} + | sort) }
+sums > "$tmp/before"
+follow reader
+sums | diff "$tmp/before" - || { echo "Reading changed a file"; exit 1; }
+[[ ! -e $STARMAP_BACKUPS ]] || { echo "Reading made a backup"; exit 1; }
+echo "Reader test passed, no file changed"
+
+copy editing
+export GATES="$STARMAP_ROOT/Pages/Technology/Star gates.md" ORIGINAL="$PWD/Test copy/Pages/Technology/Star gates.md"
+follow editing
+# The app quit while a question about a page was still open. "Keep Mine" was the answer.
+grep -q "takes a moment" "$STARMAP_ROOT/Pages/Asteroid.md" || { echo "Quitting lost what was typed"; exit 1; }
+grep -q "Last words" "$STARMAP_ROOT/Pages/Home.md" || { echo "Quitting did not save"; exit 1; }
+grep -rq "Agent 20" "$STARMAP_BACKUPS" || { echo "Quitting lost the other version"; exit 1; }
+echo "Editing test passed"
+
+wait $selftest || { cat "$tmp/report.txt" "$tmp/selftest.err"; exit 1; }
 python3 -I - "$tmp" <<'PY'
 import json, subprocess, sys
 tmp = sys.argv[1]
@@ -37,13 +61,16 @@ text = open(f"{tmp}/report.txt").read()
 report, _ = json.JSONDecoder().raw_decode(text[text.index("{"):])
 bad = list(report["failed"])
 for name, p in report["pages"].items():
-    want = {"untouchedIsIdentical": True, "undoIsIdentical": True, "deletedOnly": True, "addedLines": 2}
-    if name != "Messy": want |= {"saved": 0, "savedTwice": 1}
+    want = {"editable": True, "untouchedIsIdentical": True}
+    if name == "Empty": want |= {"typed": "First words\n"}
+    else: want |= {"undoIsIdentical": True, "deletedOnly": True, "addedLines": 2, "kept": True, "follows": True, "followsBack": True}
+    if not p["special"]: want |= {"saved": 0, "savedTwice": 1}
     bad += [f"{name}: {k} is {p.get(k)}" for k, v in want.items() if p.get(k) != v]
-bad += [f"{m['page']}: {m['lines']} lines changed in a {m['type']}" for m in report["more"] if m["page"] != "Messy"]
-diff = subprocess.run(["diff", "-r", "Starmap copy/Pages", f"{tmp}/Pages"], capture_output=True, text=True).stdout
+special = {name for name, p in report["pages"].items() if p["special"]}
+bad += [f"{m['page']}: {m['lines']} lines changed in a {m['type']}" for m in report["more"] if m["page"] not in special]
+diff = subprocess.run(["diff", "-r", "Test copy/Pages", f"{tmp}/selftest/Pages"], capture_output=True, text=True).stdout
 lines = sum(l.startswith("> ") for l in diff.split("\n"))
-files = len(report["pages"]) - 1
+files = len(report["pages"]) - len(special)
 if diff.count("diff -r") != files or lines != files: bad.append(f"diff shows {lines} changed lines in {diff.count('diff -r')} files, not one in each of {files}")
 print(f"{report['edits']} edits, {report['oneLine']} changed exactly one line")
 print("\n".join(bad) if bad else "Editor test passed")

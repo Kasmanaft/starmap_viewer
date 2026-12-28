@@ -1,7 +1,7 @@
 // Pictures, models and plans. `app` is the object made in page.js.
 import { encode, nameOf } from './links.js'
 
-function el(tag, attrs = {}, ...kids) {
+export function el(tag, attrs = {}, ...kids) {
   const e = document.createElement(tag)
   for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v)
   e.append(...kids)

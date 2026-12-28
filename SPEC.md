@@ -1,6 +1,6 @@
 # Starmap Wiki: initial specification
 
-Version 0.2, 27 December 2026. "Starmap Wiki" is a working title. Changes since 0.1: the app is written in Blood instead of Swift, with Blood's own interface library (section 6), and milestones 0 and 1 have results (section 8).
+Version 0.2, 27 December 2026. "Starmap Wiki" is a working title. Changes since 0.1: the app is written in Blood instead of Swift, with Blood's own interface library (section 6), and milestones 0 to 2 have results (section 8).
 
 ## 1. What we are building
 
@@ -298,7 +298,7 @@ Sidebar, pages, links, back and forward, pictures, models, plans, light and dark
 - "Copy Markdown Link" writes the link for a page inside one of the groups, such as `Pages/Ships`. In `Home.md` it needs one `../` less. Milestone 3 should correct that when a link is pasted.
 - A picture from the web is shown as a link, because the app has no network access.
 - Plans run in a closed frame. A test confirms that a script in a plan can't reach the network, the files, the app or the save command.
-- `Models/Previews` and an empty `Reference` folder exist only in the working copy so far.
+- `Pages`, `Models/Previews` and an empty `Reference` folder exist only in the working copy so far.
 - Not tried by hand yet: the pinch zoom in the picture viewer and the two-finger swipe for back and forward.
 
 ### 2. Safe editing
@@ -306,6 +306,18 @@ Sidebar, pages, links, back and forward, pictures, models, plans, light and dark
 Editing, autosave, backups, folder watching and the changed-by-another-app bar.
 
 **Pass:** automated tests cover every rule in section 4. An agent can edit a page while the app is open, and nothing is lost.
+
+**Results, 27 December 2026: passed. Leo says editing feels right.** Rule 6 (the Trash) has no test yet, because nothing can be deleted before milestone 3.
+
+- In the hardest test, an agent changes a page 20 times in about 1.5 seconds while someone types in it. Both versions are kept.
+- The version that is not chosen, with **Keep Mine** or **Use Theirs**, goes into that day's backup folder with the time in its name.
+- Without unsaved edits, a page changed by another app simply updates. The scroll position and the cursor stay.
+- Leaving a page while its question is still open keeps the text in memory. When quitting, a standard Mac dialog asks again.
+- If saving fails, the bar says "This page couldn't be saved" and offers **Try Again**.
+- A page that could not be written back exactly as it was can only be read.
+- Finder tags and the creation date of a page stay.
+- One gap remains: another app that has the file open at the very moment of saving, and writes a moment later, writes into the old version. This is very unlikely, and accepted.
+- The caption of a picture can't be edited in the page yet.
 
 ### 3. Organizing
 

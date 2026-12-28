@@ -1,10 +1,11 @@
-import { Editor, defaultValueCtx, editorViewCtx, editorViewOptionsCtx, remarkCtx, remarkStringifyOptionsCtx, rootCtx, serializerCtx } from '@milkdown/kit/core'
-import { commonmark, imageSchema } from '@milkdown/kit/preset/commonmark'
-import { gfm } from '@milkdown/kit/preset/gfm'
+import { Editor, defaultValueCtx, editorViewCtx, editorViewOptionsCtx, parserCtx, remarkCtx, remarkStringifyOptionsCtx, rootCtx, serializerCtx } from '@milkdown/kit/core'
+import { commonmark, imageSchema, remarkPreserveEmptyLinePlugin, syncHeadingIdPlugin } from '@milkdown/kit/preset/commonmark'
+import { gfm, taskCheckboxPlugin } from '@milkdown/kit/preset/gfm'
 import { history } from '@milkdown/kit/plugin/history'
 import { Plugin } from '@milkdown/kit/prose/state'
 import { Decoration, DecorationSet } from '@milkdown/kit/prose/view'
 import { $prose, $view } from '@milkdown/kit/utils'
+import { format } from './format.js'
 import { keeper, splitFrontMatter } from './keep.js'
 import { encode, nameOf, resolve } from './links.js'
 
@@ -13,6 +14,8 @@ const picture = from => $view(imageSchema.node, () => node => {
   const { src, alt } = node.attrs, to = resolve(src, from)
   const dom = document.createElement('span'), caption = document.createElement(to ? 'span' : 'a')
   dom.className = 'picture'
+  // A click opens the picture. The editor must not take the focus first, or the page would jump.
+  dom.addEventListener('mousedown', e => { if (e.button === 0) e.preventDefault() })
   caption.className = 'caption'
   caption.textContent = alt || (to ? '' : src)
   if (to) {
@@ -39,24 +42,66 @@ const missingLinks = (from, exists) => $prose(() => new Plugin({
   },
 }))
 
-/** Shows Markdown in `root`. `from` is the page's own path, for its links and pictures. */
-export async function open(root, source, { editable = true, from = '/Pages/Page.md', exists = () => true } = {}) {
-  const [front, body] = splitFrontMatter(source)
+// These two change the document on their own: one writes <br /> for every empty line, the other
+// gives headings an id that nothing here uses.
+const quiet = new Set([remarkPreserveEmptyLinePlugin, syncHeadingIdPlugin].flat())
+
+/**
+ * Shows Markdown in `root`. `from` is the page's own path, for its links and pictures. `onEdit` is
+ * called after every change.
+ */
+export async function open(root, source, { from = '/Pages/Page.md', exists = () => true, onEdit = () => {} } = {}) {
+  let editable = true
+  const edits = $prose(() => new Plugin({ view: () => ({ update: (view, was) => { if (view.state.doc !== was.doc) onEdit() } }) }))
   const editor = await Editor.make()
     .config(ctx => {
       ctx.set(rootCtx, root)
-      ctx.set(defaultValueCtx, body)
-      ctx.set(editorViewOptionsCtx, { editable: () => editable, attributes: { spellcheck: String(editable) } })
+      ctx.set(defaultValueCtx, splitFrontMatter(source)[1])
+      ctx.set(editorViewOptionsCtx, { editable: () => editable, attributes: { spellcheck: 'true' } })
       ctx.update(remarkStringifyOptionsCtx, o => ({ ...o, bullet: '-', rule: '-', emphasis: '*', strong: '*', listItemIndent: 'one' }))
     })
-    .use(commonmark).use(gfm).use(history).use(picture(from)).use(missingLinks(from, exists))
+    .use([...commonmark, ...gfm].flat().filter(p => !quiet.has(p))).use(history).use(taskCheckboxPlugin).use(picture(from)).use(missingLinks(from, exists)).use(edits)
     .create()
   const { ctx } = editor
   const view = ctx.get(editorViewCtx)
   const serialize = ctx.get(serializerCtx)
-  const ranges = ctx.get(remarkCtx).parse(body).children.map(n => [n.position.start.offset, n.position.end.offset])
-  const all = doc => front + serialize(doc)
   const write = node => serialize(view.state.schema.topNodeType.create(null, node)).trimEnd()
-  const keep = keeper(body, ranges, view.state.doc, write)
-  return { view, plain: () => all(view.state.doc), markdown: () => front + keep(view.state.doc), close: () => editor.destroy() }
+
+  let front, keep
+  /** From now on, `text` is the original that edits are compared with. */
+  function base(text) {
+    const [head, body] = splitFrontMatter(text)
+    const blocks = ctx.get(remarkCtx).parse(body).children.filter(n => n.type !== 'definition')
+    front = head
+    keep = keeper(body, blocks.map(n => [n.position.start.offset, n.position.end.offset]), view.state.doc, write)
+  }
+  const markdown = () => front + keep(view.state.doc)
+  // A page that can't be written back exactly as it was is only shown.
+  try { base(source); editable = markdown() === source } catch { editable = false; front = ''; keep = () => source }
+  if (!editable) view.setProps({})
+
+  return {
+    view,
+    markdown,
+    get editable() { return editable },
+    plain: () => front + serialize(view.state.doc),
+    /** Shows a newer version from disk. The cursor and everything that is the same stay in place. */
+    update(text) {
+      const doc = ctx.get(parserCtx)(splitFrontMatter(text)[1])
+      const start = view.state.doc.content.findDiffStart(doc.content)
+      if (start !== null) {
+        let { a, b } = view.state.doc.content.findDiffEnd(doc.content)
+        const overlap = start - Math.min(a, b)
+        if (overlap > 0) { a += overlap; b += overlap }
+        view.dispatch(view.state.tr.replace(start, a, doc.slice(start, b)).setMeta('addToHistory', false))
+      }
+      if (!view.state.doc.eq(doc)) throw new Error('the new version does not fit')
+      base(text)
+      if (markdown() !== text) throw new Error('the new version cannot be written back')
+    },
+    /** Draws the links again, after files came or went. */
+    refresh: () => view.dispatch(view.state.tr),
+    format: (name, value) => { view.focus(); return format(ctx, view, name, value) },
+    close: () => editor.destroy(),
+  }
 }

@@ -6,6 +6,7 @@ node_modules/
 
 # The working copy of the Starmap folder. Its pages, pictures and models stay out of Git.
 /Starmap copy/
+/Test copy/
 
 # The first feasibility test.
 /blood-check/

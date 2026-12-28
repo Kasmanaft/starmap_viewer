@@ -47,6 +47,13 @@ const   code = 1
 
 Last paragraph after two blank lines.
 `
+// Files that need special care, by name.
+const SPECIAL = {
+  Messy: MESSY,
+  Windows: MESSY.replace(/\n/g, '\r\n'),
+  Definitions: '\uFEFF# Links\n\nSee [the gate][gate] here.\n\n[gate]: Star%20gates.md "Gate"\n\nThe middle paragraph.\n\n[scout]: Scout.md\n\nAnother paragraph with [a scout][scout].\n\n[last]: Last.md\n',
+  Empty: '',
+}
 const url = page => '/Pages/' + page.split('/').map(encodeURIComponent).join('/') + '.md'
 const root = document.querySelector('main')
 
@@ -78,19 +85,30 @@ function words(doc) {
 
 export async function selftest() {
   const report = { pages: {}, edits: 0, oneLine: 0, more: [], failed: [] }
-  for (const page of [...PAGES, 'Messy']) {
-    const source = page === 'Messy' ? MESSY : await (await fetch(url(page))).text()
+  for (const page of [...PAGES, ...Object.keys(SPECIAL)]) {
+    const special = page in SPECIAL
+    const source = special ? SPECIAL[page] : await (await fetch(url(page))).text()
     let editor
     try { editor = await open(root, source) } catch (e) { report.failed.push(`${page}: ${e.message}`); root.replaceChildren(); continue }
     await new Promise(r => setTimeout(r, 30))
     const { view } = editor
     const loaded = view.state
-    const p = report.pages[page] = { blocks: loaded.doc.childCount, untouchedIsIdentical: editor.markdown() === source, reformattedWithoutKeeping: changed(source, editor.plain()).lines }
+    const p = report.pages[page] = { special, editable: editor.editable, blocks: loaded.doc.childCount, untouchedIsIdentical: editor.markdown() === source, reformattedWithoutKeeping: changed(source, editor.plain()).lines }
+    if (page === 'Empty') {
+      view.dispatch(view.state.tr.insertText('First words', 1))
+      p.typed = editor.markdown()
+      view.updateState(loaded)
+      editor.close(); root.replaceChildren(); continue
+    }
+    // The special lines that must survive every edit.
+    const kept = text => (source.includes('\r\n') ? !/[^\r]\n/.test(text) : !text.includes('\r')) && [...source.matchAll(/^\[\w+\]: .*$/gm)].every(([line]) => text.includes(line)) && text.startsWith('\uFEFF') === source.startsWith('\uFEFF')
+    p.kept = true
     const list = words(loaded.doc)
     p.wordsChanged = list.length
     for (const w of list) {
       view.dispatch(view.state.tr.insertText('Zebra', w.from, w.from + w.word.length))
       const c = changed(source, editor.markdown())
+      p.kept &&= kept(editor.markdown())
       report.edits++
       if (c.lines === 1 && c.before[0].replace(w.word, 'Zebra') === c.after[0]) report.oneLine++
       else report.more.push({ page, type: w.type, lines: c.lines, before: c.before.slice(0, 3), after: c.after.slice(0, 3) })
@@ -107,18 +125,24 @@ export async function selftest() {
     view.dispatch(view.state.tr.delete(at, at + loaded.doc.child(middle).nodeSize))
     const cut = changed(source, editor.markdown())
     p.deletedOnly = cut.after.length <= 1 && cut.before.length >= 1
+    p.kept &&= kept(editor.markdown())
     view.updateState(loaded)
     view.dispatch(view.state.tr.insertText('Zebra', list[0].from, list[0].from + list[0].word.length))
     undo(view.state, view.dispatch)
     p.undoIsIdentical = editor.markdown() === source
     view.updateState(loaded)
-    p.html = root.querySelector('[data-type=html]') ? 'shown as a block' : page === 'Messy' ? 'not shown' : undefined
-    if (page === 'Messy') { editor.close(); root.replaceChildren(); continue }
+    // Another app changes two places. The editor follows, and can still write the new file exactly.
+    const newer = source.replace(list[0].word, 'Yak') + (source.includes('\r\n') ? '\r\nA new end.\r\n' : '\nA new end.\n')
+    editor.update(newer)
+    p.follows = editor.markdown() === newer && view.state.doc.lastChild.textContent === 'A new end.'
+    editor.update(source)
+    p.followsBack = editor.markdown() === source
+    if (special) { editor.close(); root.replaceChildren(); continue }
     // One real save per page, through Blood.
     const w = list[Math.floor(list.length / 2)]
     view.dispatch(view.state.tr.insertText('Zebra', w.from, w.from + w.word.length))
-    p.saved = await webkit.messageHandlers.save.postMessage({ path: decodeURIComponent(url(page)), opened: source, text: editor.markdown() })
-    p.savedTwice = await webkit.messageHandlers.save.postMessage({ path: decodeURIComponent(url(page)), opened: source, text: source + 'x' })
+    p.saved = await webkit.messageHandlers.write.postMessage({ how: 'save', path: decodeURIComponent(url(page)), opened: source, text: editor.markdown() })
+    p.savedTwice = await webkit.messageHandlers.write.postMessage({ how: 'save', path: decodeURIComponent(url(page)), opened: source, text: source + 'x' })
     editor.close()
     root.replaceChildren()
   }

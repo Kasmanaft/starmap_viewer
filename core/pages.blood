@@ -1,0 +1,132 @@
+/// Changing pages. These functions keep the rules in section 4 of SPEC.md.
+namespace core
+
+/// The Starmap folder, and the folder for the backups.
+pub struct Place { pub root: str, pub backups: str }
+
+/// The file on disk is not the version that was opened. It was changed, moved or deleted.
+pub struct ChangedOnDisk { pub path: str }
+
+/// The app only ever writes pages.
+pub struct NotAPage { pub path: str }
+
+/// Backups older than this many days are removed.
+pub const KEEP_DAYS: i64 = 30
+
+/// Moves files in a single step. A test replaces it to act like another app that interferes.
+pub service Swap {
+    fn rename(from: str, to: str, how: u32) fails { std.sys.IoError }
+}
+
+pub extern service Renamex {
+    fn renamex(from: std.ffi.CStr, to: std.ffi.CStr, how: u32) -> i32 fails { std.os.Errno } = "renamex_np"
+}
+
+/// The real thing, from macOS.
+pub layer SystemSwap: Swap needs { Renamex } {
+    fn rename(from: str, to: str, how: u32) fails { std.sys.IoError } {
+        provide { std.mem.Arena } {
+            try { let _ = Renamex.renamex(std.ffi.CStr.from_str(from)?, std.ffi.CStr.from_str(to)?, how)? } catch {
+                std.os.Errno { code } => fail std.sys.io_of(code, to)
+                std.Malformed { .. } => fail std.sys.io_of(std.os.EINVAL, to)
+            }
+        }
+    }
+}
+
+/// Both files change places in one step, so there is never a moment without a file.
+priv const SWAP: u32 = 2
+/// Fails if there already is a file with the new name.
+priv const EXCLUSIVE: u32 = 4
+
+fn page_file(p: Place, path: str) -> str fails { NotAPage } {
+    if path.starts_with("/Pages/") && path.ends_with(".md") {
+        if file_for(p.root, path) is .Some(file) { return file }
+    }
+    fail NotAPage { path: path.clone() }
+}
+
+/// Replaces a page, but only if the file still holds `opened`. The first change of the day makes a backup.
+pub fn save(p: Place, path: str, opened: str, text: str) needs { std.sys.Fs, std.sys.Clock, Swap } fails { std.sys.IoError, std.Malformed, ChangedOnDisk, NotAPage } {
+    let file = page_file(p, path)?
+    if !std.sys.Fs.exists(file)? || std.sys.Fs.read_text(file)? != opened { fail ChangedOnDisk { path: path.clone() } }
+    if text == opened { return }
+    back_up(p, path, opened)?
+    // The new version starts as a copy, so that Finder tags and the creation date stay.
+    let next = beside(file)
+    defer { let _ = (try std.sys.Fs.remove_tree(next)).ok() }
+    let _ = std.sys.Fs.copy_file_with(file, next, std.sys.CopyOptions {})?
+    write(next, text)?
+    Swap.rename(next, file, SWAP)?
+    // Another app may have written in the last moment. Then its version goes back.
+    let was = (try std.sys.Fs.read_text(next)).ok() ?? ""
+    if was != opened {
+        Swap.rename(next, file, SWAP)?
+        fail ChangedOnDisk { path: path.clone() }
+    }
+}
+
+/// Makes a page that doesn't exist yet.
+pub fn create(p: Place, path: str, text: str) needs { std.sys.Fs, Swap } fails { std.sys.IoError, ChangedOnDisk, NotAPage } {
+    let file = page_file(p, path)?
+    std.sys.Fs.make_dir_all(folder_of(file))?
+    let next = beside(file)
+    defer { let _ = (try std.sys.Fs.remove_tree(next)).ok() }
+    std.sys.write_text(next, text)?
+    try { Swap.rename(next, file, EXCLUSIVE)? } catch {
+        std.sys.IoError { kind: .Exists, .. } => fail ChangedOnDisk { path: path.clone() }
+        _ => ?
+    }
+}
+
+/// Puts a version that is about to be given up beside the backups, with the time in its name.
+pub fn keep_aside(p: Place, path: str, text: str) needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError, NotAPage } {
+    let _ = page_file(p, path)?
+    let now = std.time.local(std.sys.Clock.wall())?
+    let base = "${p.backups}/${std.time.format_date(now.date)}${path[..path.len() - ".md".len()]} ${std.time.format_civil(now, "%H.%M.%S")}"
+    let to = "$base.md"
+    let n: u64 = 2
+    while std.sys.Fs.exists(to)? {
+        to = "$base $n.md"
+        n = n + 1
+    }
+    std.sys.Fs.make_dir_all(folder_of(to))?
+    std.sys.write_text(to, text)?
+}
+
+fn back_up(p: Place, path: str, text: str) needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+    let today = std.time.local(std.sys.Clock.wall())?.date
+    let day = "${p.backups}/${std.time.format_date(today)}"
+    let to = "$day$path"
+    if std.sys.Fs.exists(to)? { return }
+    if !std.sys.Fs.exists(day)? { remove_old(p.backups, std.time.days_from_civil(today))? }
+    std.sys.Fs.make_dir_all(folder_of(to))?
+    std.sys.write_text(to, text)?
+}
+
+/// Only folders named after a day are backups. Everything else in there stays.
+fn remove_old(backups: str, today: i64) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if !std.sys.Fs.exists(backups)? { return }
+    for e in std.sys.Fs.list(backups)? {
+        let .Some(day) = (try std.time.parse_date(e.name)).ok() else { continue }
+        if e.kind is .Dir && today - std.time.days_from_civil(day) > KEEP_DAYS { std.sys.Fs.remove_tree("$backups/${e.name}")? }
+    }
+}
+
+fn write(file: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(file, .Truncate)?
+    defer { let _ = (try std.sys.Fs.close(move fd)).ok() }
+    std.sys.Fs.write_all(fd, text)?
+    std.sys.Fs.sync(fd, .Stable)?
+}
+
+fn folder_of(file: str) -> str {
+    let parts = file.split("/")
+    file[..file.len() - parts[parts.len() - 1].len() - 1].clone()
+}
+
+/// A hidden file in the same folder, which the app never shows.
+fn beside(file: str) -> str {
+    let dir = folder_of(file)
+    "$dir/.${file[dir.len() + 1..]}.new"
+}

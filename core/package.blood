@@ -2,4 +2,5 @@
 Package {
     name: "core"
     deps: [Dep { name: "md", source: .Blood }]
+    ffi: Ffi { symbols: ["renamex_np"] }
 }

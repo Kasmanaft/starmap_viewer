@@ -3,6 +3,7 @@
 // STARMAP_STEPS holds one step per line:
 //   wait 0.5        click 100,324      double .row .name  right .cell
 //   key [ cmd       key space          js wiki.here()     shot /path/picture.png
+//   type Some text  sh echo x >> "$STARMAP_ROOT/Pages/Home.md"   quit (as with Command-Q)
 //   size 700,500    focus (prints which window has the keys)
 // Points are measured from the top left of the window. Anything else is a CSS selector in the page.
 // The app quits after the last step.
@@ -25,7 +26,7 @@ static void Mouse(NSWindow *w, NSPoint at, NSString *verb) {
 
 static void Key(NSWindow *w, NSString *name, NSString *mods) {
     NSNumber *code = @{ @"space": @49, @"return": @36, @"escape": @53, @"left": @123, @"right": @124, @"down": @125, @"up": @126,
-        @"[": @33, @"]": @30, @"c": @8, @"h": @4, @"r": @15, @"s": @1, @"y": @16 }[name];
+        @"[": @33, @"]": @30, @"c": @8, @"h": @4, @"r": @15, @"b": @11, @"k": @40, @"z": @6, @"tab": @48, @"delete": @51, @"s": @1, @"y": @16 }[name];
     if (!code) { printf("unknown key: %s\n", name.UTF8String); return; }
     CGEventFlags flags = 0;
     if ([mods containsString:@"cmd"]) flags |= kCGEventFlagMaskCommand;
@@ -79,6 +80,21 @@ static void Next(WKWebView *web, NSArray<NSString *> *steps, NSUInteger i) {
         }];
         return;
     }
+    if ([verb isEqualToString:@"type"]) {
+        // As from the keyboard, one letter after the other.
+        [web callAsyncJavaScript:@"for (const c of text) { document.execCommand('insertText', false, c); await new Promise(r => setTimeout(r, 8)) }" arguments:@{ @"text": rest } inFrame:nil inContentWorld:WKContentWorld.pageWorld completionHandler:^(id r, NSError *e) { on(0); }];
+        return;
+    }
+    if ([verb isEqualToString:@"sh"]) {
+        // Another app at work. Its output goes with the answers.
+        NSTask *t = [NSTask new];
+        t.launchPath = @"/bin/sh";
+        t.arguments = @[ @"-c", rest ];
+        t.terminationHandler = ^(NSTask *x) { dispatch_async(dispatch_get_main_queue(), ^{ on(0); }); };
+        [t launch];
+        return;
+    }
+    if ([verb isEqualToString:@"quit"]) { [NSApp sendAction:NSSelectorFromString(@"cmdQuit:") to:nil from:nil]; return; }
     if ([verb isEqualToString:@"size"]) [web.window setContentSize:NSMakeSize(words[0].doubleValue, [[rest componentsSeparatedByString:@","][1] doubleValue])];
     else if ([verb isEqualToString:@"key"]) Key(web.window, words[0], words.count > 1 ? words[1] : @"");
     else if ([verb isEqualToString:@"shot"]) Shot(web.window, rest);
@@ -92,7 +108,12 @@ void RunSteps(WKWebView *web) {
     if (started) return;
     started = YES;
     if (Env(@"STARMAP_STEPS")) {
-        [NSNotificationCenter.defaultCenter addObserverForName:NSApplicationDidResignActiveNotification object:nil queue:nil usingBlock:^(NSNotification *n) { fprintf(stderr, "Another app took the focus, so clicks and keys may have missed. Run the test again.\n"); }];
+        [NSNotificationCenter.defaultCenter addObserverForName:NSApplicationDidResignActiveNotification object:nil queue:nil usingBlock:^(NSNotification *n) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                NSRunningApplication *front = NSWorkspace.sharedWorkspace.frontmostApplication;
+                fprintf(stderr, "%s took the focus, so clicks and keys may have missed. Run the test again.\n", front.localizedName.UTF8String ?: "Another app");
+            });
+        }];
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{ Next(web, [Env(@"STARMAP_STEPS") componentsSeparatedByString:@"\n"], 0); });
         return;
     }

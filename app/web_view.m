@@ -1,6 +1,7 @@
 // The page: a web view inside Blood's window. It has no network and no direct file access. Every
 // file it shows and every save goes through Blood.
 #import "web_view.h"
+#import <CoreServices/CoreServices.h>
 #import <ImageIO/ImageIO.h>
 #import <Quartz/Quartz.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
@@ -13,7 +14,7 @@ extern void *blood_mac_nswindow(uint64_t host);
 
 // Written in Blood, in main.blood.
 extern void wiki_request(const uint8_t *path, size_t path_len, uint64_t task);
-extern int32_t wiki_save(const uint8_t *path, size_t path_len, const uint8_t *opened, size_t opened_len, const uint8_t *text, size_t text_len);
+extern int32_t wiki_write(int32_t how, const uint8_t *path, size_t path_len, const uint8_t *opened, size_t opened_len, const uint8_t *text, size_t text_len);
 extern uint64_t wiki_file(const uint8_t *path, size_t path_len, uint8_t *into, size_t cap);
 
 static NSString *Str(const uint8_t *p, size_t n) {
@@ -41,7 +42,8 @@ static NSURL *FileFor(NSString *path) {
 @property (copy) NSDictionary<NSString *, NSString *> *picked, *pointed;
 @property uint64_t nextTask;
 @property int wake, wakeRead;
-@property BOOL sidebar, sidebarPressed;
+@property BOOL sidebar, sidebarPressed, folderChanged, inTable;
+- (void)addTableCommands:(NSMenu *)menu;
 @end
 
 static Page *g_page;
@@ -72,10 +74,18 @@ static Page *g_page;
         }
     } else {
         for (NSMenuItem *i in menu.itemArray.copy) {
-            for (NSString *no in @[ @"Reload", @"GoBack", @"GoForward", @"NewWindow", @"Download", @"OpenLink", @"CopyImage", @"CopyLink" ])
-                if ([i.identifier containsString:no]) { [menu removeItem:i]; break; }
+            for (NSString *no in @[ @"Reload", @"GoBack", @"GoForward", @"NewWindow", @"Download", @"OpenLink", @"CopyImage", @"CopyLink", @"Font", @"Paragraph Direction", @"Selection Direction" ])
+                // The last three would change how text looks in ways Markdown can't store. They have no identifier.
+                if ([i.identifier containsString:no] || [i.title isEqualToString:no]) { [menu removeItem:i]; break; }
+        }
+        if (g_page.inTable) {
+            [menu addItem:NSMenuItem.separatorItem];
+            [g_page addTableCommands:menu];
         }
     }
+    // Removing commands can leave two lines in a row.
+    for (NSInteger i = menu.numberOfItems - 1; i >= 0; i--)
+        if ([menu itemAtIndex:i].separatorItem && (i == 0 || i == menu.numberOfItems - 1 || [menu itemAtIndex:i - 1].separatorItem)) [menu removeItemAtIndex:i];
     if (Testing()) {
         printf("menu: %s\n", [[menu.itemArray valueForKey:@"title"] componentsJoinedByString:@", "].UTF8String);
         dispatch_async(dispatch_get_main_queue(), ^{ [menu cancelTrackingWithoutAnimation]; });
@@ -180,12 +190,13 @@ static Page *g_page;
 - (void)userContentController:(WKUserContentController *)u didReceiveScriptMessage:(WKScriptMessage *)m replyHandler:(void (^)(id, NSString *))reply {
     if (!m.frameInfo.isMainFrame || ![m.body isKindOfClass:NSDictionary.class]) { reply(nil, @"refused"); return; }
     NSDictionary *b = m.body;
-    if ([m.name isEqualToString:@"save"]) {
+    if ([m.name isEqualToString:@"write"]) {
+        NSNumber *how = @{ @"save": @0, @"create": @1, @"aside": @2 }[b[@"how"] ?: @""];
         NSData *path = [b[@"path"] dataUsingEncoding:NSUTF8StringEncoding];
-        NSData *opened = [b[@"opened"] dataUsingEncoding:NSUTF8StringEncoding];
+        NSData *opened = [b[@"opened"] ?: @"" dataUsingEncoding:NSUTF8StringEncoding];
         NSData *text = [b[@"text"] dataUsingEncoding:NSUTF8StringEncoding];
-        if (!path || !opened || !text) { reply(nil, @"bad message"); return; }
-        reply(@(wiki_save(path.bytes, path.length, opened.bytes, opened.length, text.bytes, text.length)), nil);
+        if (!how || !path || !opened || !text) { reply(nil, @"bad message"); return; }
+        reply(@(wiki_write(how.intValue, path.bytes, path.length, opened.bytes, opened.length, text.bytes, text.length)), nil);
         return;
     }
     NSString *what = b[@"do"];
@@ -193,11 +204,15 @@ static Page *g_page;
     if ([what isEqualToString:@"pick"]) {
         self.picked = file;
         if (QLPreviewPanel.sharedPreviewPanelExists && QLPreviewPanel.sharedPreviewPanel.visible) [QLPreviewPanel.sharedPreviewPanel reloadData];
-    } else if ([what isEqualToString:@"point"]) self.pointed = file;
+    } else if ([what isEqualToString:@"point"]) {
+        self.pointed = file;
+        self.inTable = [b[@"table"] boolValue];
+    }
     else if ([what isEqualToString:@"look"]) [self quickLook:nil];
     else if ([what isEqualToString:@"reveal"]) [self showInFinder:nil];
     else if ([what isEqualToString:@"copy"]) [self copyLink:nil];
     else if ([what isEqualToString:@"blender"]) [self openInBlender:file[@"path"]];
+    else if ([what isEqualToString:@"browse"]) [self browse:[NSURL URLWithString:b[@"url"] ?: @""]];
     reply(nil, nil);
 }
 
@@ -239,12 +254,24 @@ static Page *g_page;
     [NSPasteboard.generalPasteboard setString:self.file[@"link"] forType:NSPasteboardTypeString];
 }
 
+- (void)format:(NSMenuItem *)s { [self run:@"wiki.format(path)" with:s.representedObject]; }
+
+- (void)addTableCommands:(NSMenu *)menu {
+    for (NSArray *i in @[ @[ @"Add Row Above", @"rowAbove" ], @[ @"Add Row Below", @"rowBelow" ], @[ @"Add Column Before", @"columnBefore" ], @[ @"Add Column After", @"columnAfter" ], @[], @[ @"Delete Row", @"deleteRow" ], @[ @"Delete Column", @"deleteColumn" ], @[ @"Delete Table", @"deleteTable" ] ]) {
+        if (!i.count) { [menu addItem:NSMenuItem.separatorItem]; continue; }
+        NSMenuItem *item = [menu addItemWithTitle:i[0] action:@selector(format:) keyEquivalent:@""];
+        item.representedObject = i[1];
+        item.target = self;
+    }
+}
+
 - (void)toggleSidebar:(id)s { self.sidebarPressed = YES; [self tell]; }
 - (void)goTo:(NSMenuItem *)s { [self run:@"wiki.go(path)" with:s.representedObject]; }
 
 - (BOOL)validateMenuItem:(NSMenuItem *)i {
     if (i.action == @selector(toggleSidebar:)) i.title = self.sidebar ? @"Hide Sidebar" : @"Show Sidebar";
     if (i.action == @selector(toggleSidebar:) || i.action == @selector(goTo:)) return YES;
+    if (i.action == @selector(format:)) return [self.place hasPrefix:@"/Pages/"];
     return self.file != nil;
 }
 
@@ -277,6 +304,23 @@ static Page *g_page;
     for (NSArray *place in @[ @[ @"Rendered", @"/Pictures" ], @[ @"Reference", @"/Reference" ], @[ @"Models", @"/Models" ], @[ @"Plans", @"/Plans" ] ])
         add(go, go.numberOfItems, place[0], @selector(goTo:), @"", 0).representedObject = place[1];
     [bar insertItemWithTitle:@"" action:nil keyEquivalent:@"" atIndex:4].submenu = go;
+
+    NSMenu *format = [[NSMenu alloc] initWithTitle:@"Format"];
+    NSEventModifierFlags shift = NSEventModifierFlagShift, option = NSEventModifierFlagOption;
+    for (NSArray *i in @[
+        @[ @"Title", @"title", @"1", @(option) ], @[ @"Heading", @"heading", @"2", @(option) ], @[ @"Subheading", @"subheading", @"3", @(option) ], @[ @"Body", @"body", @"0", @(option) ], @[],
+        @[ @"Bold", @"bold", @"b", @0 ], @[ @"Italic", @"italic", @"i", @0 ], @[ @"Strikethrough", @"strikethrough", @"x", @(shift) ], @[ @"Code", @"code", @"e", @0 ], @[ @"Add Link…", @"link", @"k", @0 ], @[],
+        @[ @"Bulleted List", @"bullets", @"8", @(shift) ], @[ @"Numbered List", @"numbers", @"7", @(shift) ], @[ @"Checklist", @"checklist", @"l", @(shift) ], @[ @"Quote", @"quote", @"", @0 ], @[ @"Divider", @"divider", @"", @0 ], @[],
+    ]) {
+        if (i.count) add(format, format.numberOfItems, i[0], @selector(format:), i[2], [i[3] unsignedIntegerValue]).representedObject = i[1];
+        else [format addItem:NSMenuItem.separatorItem];
+    }
+    NSMenu *table = [[NSMenu alloc] initWithTitle:@"Table"];
+    add(table, 0, @"Insert Table", @selector(format:), @"", 0).representedObject = @"table";
+    [table addItem:NSMenuItem.separatorItem];
+    [self addTableCommands:table];
+    [format addItemWithTitle:@"Table" action:nil keyEquivalent:@""].submenu = table;
+    [bar insertItemWithTitle:@"" action:nil keyEquivalent:@"" atIndex:3].submenu = format;
 }
 
 #pragma mark Quick Look
@@ -299,7 +343,11 @@ static Page *g_page;
     NSString *inside = !a.targetFrame || a.targetFrame.isMainFrame ? @"/editor/" : @"/Plans/";
     if ([url.scheme isEqualToString:@"starmap"] && [url.path hasPrefix:inside]) { decide(WKNavigationActionPolicyAllow); return; }
     decide(WKNavigationActionPolicyCancel);
-    if (a.navigationType != WKNavigationTypeLinkActivated || ![@[ @"http", @"https" ] containsObject:url.scheme]) return;
+    if (a.navigationType == WKNavigationTypeLinkActivated) [self browse:url];
+}
+
+- (void)browse:(NSURL *)url {
+    if (![@[ @"http", @"https", @"mailto" ] containsObject:url.scheme.lowercaseString ?: @""]) return;
     if (Testing()) printf("would open %s in the browser\n", url.absoluteString.UTF8String);
     else [NSWorkspace.sharedWorkspace openURL:url];
 }
@@ -332,7 +380,7 @@ int32_t web_open(uint64_t host) {
     WKWebViewConfiguration *cfg = [WKWebViewConfiguration new];
     cfg.websiteDataStore = [WKWebsiteDataStore nonPersistentDataStore];
     [cfg setURLSchemeHandler:g_page forURLScheme:@"starmap"];
-    for (NSString *name in @[ @"save", @"act" ]) [cfg.userContentController addScriptMessageHandlerWithReply:g_page contentWorld:WKContentWorld.pageWorld name:name];
+    for (NSString *name in @[ @"write", @"act" ]) [cfg.userContentController addScriptMessageHandlerWithReply:g_page contentWorld:WKContentWorld.pageWorld name:name];
     if (@available(macOS 15.0, *)) cfg.writingToolsBehavior = NSWritingToolsBehaviorComplete;
     PageView *web = [[PageView alloc] initWithFrame:NSZeroRect configuration:cfg];
     web.navigationDelegate = g_page;
@@ -369,8 +417,6 @@ void web_show(const uint8_t *path, size_t path_len) {
     c.scheme = @"starmap";
     c.host = @"folder";
     c.path = env[@"STARMAP_SELFTEST"] ? @"/editor/selftest.html" : @"/editor/index.html";
-    // Editing is off until milestone 2, except to try spelling and Writing Tools.
-    if (env[@"STARMAP_EDIT"]) c.query = @"edit";
     c.fragment = Str(path, path_len);
     [g_page.web loadRequest:[NSURLRequest requestWithURL:c.URL]];
 }
@@ -387,14 +433,62 @@ void web_reply(uint64_t task, const uint8_t *mime, size_t mime_len, const uint8_
 
 void web_thumb(uint64_t task, const uint8_t *file, size_t file_len) { [g_page thumb:task file:[NSURL fileURLWithPath:Str(file, file_len)]]; }
 
-/// Empties the pipe that woke the window. Returns 1 if the sidebar command was chosen.
+static void FolderChanged(ConstFSEventStreamRef s, void *x, size_t n, void *paths, const FSEventStreamEventFlags *flags, const FSEventStreamEventId *ids) {
+    g_page.folderChanged = YES;
+    [g_page tell];
+    [g_page run:@"wiki.changed()" with:@""];
+}
+
+/// Tells Blood and the page about every change in the folder, also those made by other apps.
+void web_watch(const uint8_t *folder, size_t folder_len) {
+    NSURL *url = [NSURL fileURLWithPath:Str(folder, folder_len)];
+    FSEventStreamRef s = FSEventStreamCreate(NULL, FolderChanged, NULL, (__bridge CFArrayRef)@[ url.path ], kFSEventStreamEventIdSinceNow, 0.2, kFSEventStreamCreateFlagNoDefer);
+    if (!s) return;
+    FSEventStreamSetDispatchQueue(s, dispatch_get_main_queue());
+    FSEventStreamStart(s);
+}
+
+/// Runs JavaScript and waits for the answer, for at most five seconds.
+static id Ask(NSString *js, NSDictionary *arguments) {
+    __block id answer = nil;
+    __block BOOL done = NO;
+    [g_page.web callAsyncJavaScript:js arguments:arguments inFrame:nil inContentWorld:WKContentWorld.pageWorld completionHandler:^(id r, NSError *e) {
+        answer = r;
+        done = YES;
+    }];
+    NSDate *limit = [NSDate dateWithTimeIntervalSinceNow:5];
+    while (!done && limit.timeIntervalSinceNow > 0) [NSRunLoop.mainRunLoop runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
+    return answer;
+}
+
+/// The app is about to quit: saves everything, and asks about pages that can't be saved as they are.
+void web_finish(void) {
+    if (!g_page) return;
+    for (NSDictionary *page in Ask(@"return await wiki.finish()", nil)) {
+        BOOL failed = [page[@"trouble"] isEqual:@"failed"];
+        NSAlert *alert = [NSAlert new];
+        alert.messageText = [NSString stringWithFormat:failed ? @"“%@” couldn’t be saved" : [page[@"trouble"] isEqual:@"deleted"] ? @"“%@” was deleted by another app" : @"“%@” was changed by another app", [[page[@"path"] lastPathComponent] stringByDeletingPathExtension]];
+        alert.informativeText = failed ? @"Your last changes are not on disk." : @"The version you don’t choose is kept in the backups.";
+        [alert addButtonWithTitle:failed ? @"Try Again" : @"Keep Mine"];
+        [alert addButtonWithTitle:failed ? @"Quit Anyway" : @"Use Theirs"];
+        BOOL first;
+        do {
+            if (Testing()) printf("question: %s\n", alert.messageText.UTF8String);
+            first = Testing() ? !failed : [alert runModal] == NSAlertFirstButtonReturn;
+        } while (![Ask(@"return await wiki.resolve(path, how)", @{ @"path": page[@"path"], @"how": failed ? @"save" : first ? @"keepMine" : @"useTheirs" }) boolValue] && first && !Testing());
+    }
+}
+
+/// Empties the pipe that woke the window. Returns 1 if the sidebar command was chosen, plus 2 if the folder changed.
 uint32_t web_news(uint32_t sidebar) {
     char c;
     while (g_page && read(g_page.wakeRead, &c, 1) == 1) {}
     BOOL pressed = g_page.sidebarPressed;
     g_page.sidebarPressed = NO;
     g_page.sidebar = pressed ? !sidebar : sidebar;
-    return pressed;
+    BOOL changed = g_page.folderChanged;
+    g_page.folderChanged = NO;
+    return (pressed ? 1 : 0) | (changed ? 2 : 0);
 }
 
 static uint64_t Give(NSString *s, uint8_t *into, size_t cap) {

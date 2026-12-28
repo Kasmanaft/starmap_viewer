@@ -11,6 +11,8 @@ extern service Web {
     fn reply(task: u64, mime: [u8], data: [u8], status: i32) = "web_reply"
     fn thumb(task: u64, file: [u8]) = "web_thumb"
     fn news(sidebar: u32) -> u32 = "web_news"
+    fn watch(folder: [u8]) = "web_watch"
+    fn finish() = "web_finish"
     fn resources(mut into: [u8]) -> u64 = "web_resources"
     fn is_dark() -> u32 = "web_is_dark"
     fn accent() -> u32 = "web_accent"
@@ -54,6 +56,11 @@ fn editor_dir() -> str needs { std.sys.Env, Web } fails { std.Malformed } {
 }
 
 fn root() -> str needs { std.sys.Env } { std.sys.Env.var("STARMAP_ROOT") ?? "Starmap copy" }
+
+fn place() -> core.Place needs { std.sys.Env } {
+    let home = std.sys.Env.var("HOME") ?? "."
+    core.Place { root: root(), backups: std.sys.Env.var("STARMAP_BACKUPS") ?? "$home/Library/Application Support/Starmap Wiki/Backups" }
+}
 
 fn answer(path: str, task: u64) needs { std.sys.Fs, std.sys.Env, Web } fails { std.sys.IoError, std.Malformed } {
     if path == "/library.json" {
@@ -99,21 +106,32 @@ pub fn on_file(path: [u8], mut into: [u8]) -> u64 {
     }
 }
 
-/// The page was edited. Returns 0 once it is saved, 1 if the file changed on disk, 2 on any other failure.
-@export("wiki_save")
-pub fn on_save(path: [u8], opened: [u8], text: [u8]) -> i32 {
-    provide { std.sys.Host } {
+/// What the page wants to write.
+const SAVE: i32 = 0
+const CREATE: i32 = 1
+const KEEP_ASIDE: i32 = 2
+
+/// Returns 0 once it is written, 1 if the file on disk is not the one that was opened, 2 on any other failure.
+@export("wiki_write")
+pub fn on_write(how: i32, path: [u8], opened: [u8], text: [u8]) -> i32 {
+    provide { std.sys.Host, core.Renamex, core.SystemSwap } {
         try {
-            let .Some(file) = core.file_for(root(), std.bytes.to_str(path)?) else { return 2 }
-            core.save(file, std.bytes.to_str(opened)?, std.bytes.to_str(text)?)?
+            let page = std.bytes.to_str(path)?
+            let new = std.bytes.to_str(text)?
+            match how {
+                SAVE => core.save(place(), page, std.bytes.to_str(opened)?, new)?
+                CREATE => core.create(place(), page, new)?
+                KEEP_ASIDE => core.keep_aside(place(), page, new)?
+                _ => return 2
+            }
             0
         } catch {
             core.ChangedOnDisk { .. } => 1
             std.sys.IoError { path: file, .. } => {
-                std.sys.Stdio.eprintln("cannot save $file")
+                std.sys.Stdio.eprintln("cannot write $file")
                 2
             }
-            std.Malformed { .. } => 2
+            core.NotAPage { .. } | std.Malformed { .. } => 2
         }
     }
 }
@@ -232,13 +250,19 @@ fn draw(s: State, mut v: ui.View<Msg>) {
     }
 }
 
-fn on(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) needs { Web } {
+const SIDEBAR_PRESSED: u32 = 1
+const FOLDER_CHANGED: u32 = 2
+
+fn on(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) needs { Web, std.sys.Fs, std.sys.Env } {
     match msg {
         .Open(i) => Web.show(s.items[i].path)
         .Step(by) => Web.step(by)
         .ToggleSidebar => { s.sidebar = !s.sidebar }
         .News => {
-            if Web.news(if s.sidebar { 1 } else { 0 }) == 1 { s.sidebar = !s.sidebar }
+            let news = Web.news(if s.sidebar { 1 } else { 0 })
+            if news & SIDEBAR_PRESSED != 0 { s.sidebar = !s.sidebar }
+            // While a file is being written it can be unreadable for a moment. Then the old list stays.
+            if news & FOLDER_CHANGED != 0 { if (try core.library(root())).ok() is .Some(files) { s.items = sidebar(files) } }
             refresh(mut s)
         }
     }
@@ -247,16 +271,10 @@ fn on(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) needs { Web } {
 
 pub fn main() -> u8 {
     provide { std.sys.Host, ui.WindowHost, Web } {
-        let files = try { core.library(root())? } catch {
-            std.sys.IoError { path, .. } => {
-                std.sys.Stdio.eprintln("cannot read $path")
-                return 1
-            }
-            std.Malformed { .. } => {
-                std.sys.Stdio.eprintln("a page in ${root()}/Pages is not plain text")
-                return 1
-            }
-        }
+        let files = try { core.library(root())? } catch { std.sys.IoError { path, .. } => {
+            std.sys.Stdio.eprintln("cannot read $path")
+            return 1
+        } }
         let s = State { items: sidebar(files), at: HOME, dark: Web.is_dark() == 1, accent: Web.accent() }
         let r = ui.app.Runner.open<ui.app.Main, Msg>()
         defer r.close()
@@ -280,6 +298,7 @@ pub fn main() -> u8 {
             if news < 0 && r.is_open(ui.app.MAIN) {
                 news = Web.open(r.window_handle(ui.app.MAIN))
                 Web.show(s.at)
+                Web.watch(root())
                 r.wake_now()
             }
             if r.find_slot(ui.app.MAIN) is .Some(ix) {
@@ -296,6 +315,8 @@ pub fn main() -> u8 {
                 r.wake_now()
             }
         }
+        // The window closed. What was typed in the last second is still saved.
+        Web.finish()
         0
     }
 }

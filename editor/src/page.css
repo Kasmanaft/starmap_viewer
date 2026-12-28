@@ -44,8 +44,28 @@ th, td { text-align: left; vertical-align: top; padding: 7px 20px 7px 0; border-
 th { font-weight: 500; color: var(--quiet); }
 th p, td p { margin: 0; }
 li[data-item-type=task] { list-style: none; position: relative; }
-li[data-item-type=task]::before { content: ''; position: absolute; left: -21px; top: 5px; width: 12px; height: 12px; border: 1px solid var(--quiet); border-radius: 4px; }
-li[data-checked=true]::before { background: var(--accent); border-color: transparent; }
+.milkdown-task-checkbox { position: absolute; left: -22px; top: 4px; margin: 0; }
+mark { color: inherit; background: color-mix(in srgb, var(--accent) 28%, transparent); border-radius: 3px; }
+
+/* Editing */
+.ProseMirror { min-height: calc(100vh - 100px); }
+.selectedCell { background: color-mix(in srgb, var(--accent) 18%, transparent); }
+.ProseMirror-selectednode img { outline: 2px solid var(--accent); outline-offset: 2px; }
+.format { position: fixed; z-index: 3; display: flex; padding: 3px; gap: 1px; border-radius: 9px; font-size: 13px; background: light-dark(white, #2f2f2f); box-shadow: 0 0 0 1px var(--line), 0 6px 20px rgb(0 0 0 / .22); }
+.format button { min-width: 28px; height: 24px; margin: 0; padding: 0 7px; color: var(--text); }
+.format .bold { font-weight: 700; }
+.format .italic { font-style: italic; }
+.format .strikethrough { text-decoration: line-through; }
+.format .code { font-family: ui-monospace; }
+.format input { width: 260px; height: 24px; padding: 0 8px; border: 0; outline: 0; font: inherit; color: var(--text); background: none; }
+
+/* A question about the page */
+.bar { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 4px; padding: 7px 28px; font-size: 13px; background: color-mix(in srgb, CanvasText 6%, Canvas); }
+.bar span { flex: 1; }
+.bar button { margin: 0; padding: 3px 9px; color: var(--accent); }
+.compare { display: grid; grid-template-columns: 1fr 1fr; gap: 1px 24px; padding: 18px 28px 60px; font-size: 13px; line-height: 1.5; }
+.side { font-weight: 600; padding-bottom: 6px; }
+.version { padding: 10px 0; border-top: 1px solid var(--line); white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* Pictures, models and plans. A click selects, as in Finder, so text is not selected. */
 .grid, .list, .viewer { font-size: 13px; line-height: 1.35; user-select: none; -webkit-user-select: none; cursor: default; }
