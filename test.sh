@@ -2,7 +2,7 @@
 # Runs every test, on throwaway copies of the Starmap folder and in the real window. The editor test
 # opens each page, changes one word in every block and saves. The other tests follow the steps in
 # tests/ with real clicks and keys. ./test.sh --accept stores their answers as expected. ./test.sh
-# reader (or editing, formatting, quotes, organizing, finding, finishing, speed) runs only that one after the
+# reader (or editing, formatting, quotes, organizing, scratchpad, finding, finishing, speed) runs only that one after the
 # rule tests. Don't use the Mac meanwhile, because the clicks and keys need the window in front.
 set -eu
 cd "${0:A:h}"
@@ -80,6 +80,14 @@ export STARMAP_TRASH=$tmp/trash
 mkdir "$STARMAP_TRASH"
 follow organizing
 echo "Organizing test passed"
+fi
+
+if wanted scratchpad; then
+copy scratchpad
+follow scratchpad
+# The app quit from the scratchpad, right after typing.
+grep -q "before quitting" "$tmp/Scratchpad.md" || { echo "Quitting lost what was typed"; exit 1; }
+echo "Scratchpad test passed"
 fi
 
 if wanted finding; then

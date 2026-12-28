@@ -55,7 +55,17 @@ Type `[[` and part of a name to link to a page, picture, model or plan, or to ma
 
 ![A list of Blender files, with the inspector on the right](docs/models.webp)
 
-### 5. Find and organize
+### 5. Keep notes in the scratchpad
+
+The scratchpad (⇧⌘N, or the pencil in the toolbar) is a small window that stays in front of other apps, for text that isn't a page yet. It is saved by itself and stays until you clear it, also after a restart.
+
+- **Copy** puts everything on the clipboard as Markdown, for example for Claude. Links count from your folder, so an agent can follow them.
+- **Save as Page…** asks for a name and a group, makes the page and empties the scratchpad.
+- **Clear** empties it. Undo brings the text back, and a copy goes to the backups.
+
+<img src="docs/scratchpad.webp" width="480" alt="The scratchpad: a small window with a few notes, and the buttons Clear, Save as Page and Copy">
+
+### 6. Find and organize
 
 Search everything with ⇧⌘F, or open a file by its name with ⌘O. Right-click a page to rename it, move it or put it in the Trash. Links to it are updated when its name or group changes.
 
@@ -64,6 +74,7 @@ Search everything with ⇧⌘F, or open a file by its name with ⌘O. Right-clic
 | Keys | Action |
 |---|---|
 | ⌘N | New page |
+| ⇧⌘N | Scratchpad |
 | ⌘O | Open by name |
 | ⌘F / ⇧⌘F | Find in this page / in everything |
 | ⌘K | Add a link |
@@ -91,16 +102,17 @@ Search everything with ⇧⌘F, or open a file by its name with ⌘O. Right-clic
 | `app/web_view.m` | The web view, menus, Quick Look and thumbnails, in Objective-C |
 | `app/settings.m` | What the app remembers: window, last page, text size, appearance, inspector, and the language for spelling |
 | `app/organize.m` | The dialogs for new, renamed, moved and deleted pages, and pictures from outside |
+| `app/scratchpad.m` | The scratchpad window |
 | `app/testing.m` | Drives the real window with clicks and keys, for the tests |
 | `app/icon.swift` | Draws the app icon |
 | `editor/` | Everything inside the web view: the Milkdown editor, the picture grid and viewer, the lists, search, what the inspector shows, and their styles |
 | `tests/` | The steps and expected answers of the tests in the real window, and the speed test with 100 pages and 500 pictures |
 
-`editor/src/keep.js` keeps edits small: a block that was not edited keeps its original text, byte for byte. `editor/src/document.js` decides when to save and what to do when another app changes the same page, and `core/pages.blood` does the writing. `core/organize.blood` updates the links when a page moves.
+`editor/src/keep.js` keeps edits small: a block that was not edited keeps its original text, byte for byte. `editor/src/document.js` decides when to save and what to do when another app changes the same page, and `core/pages.blood` does the writing. `core/organize.blood` updates the links when a page moves. `core/scratchpad.blood` keeps the scratchpad's text in `~/Library/Application Support/Starmap Wiki/Scratchpad.md`, outside the Starmap folder.
 
 **A separate app for development:** `./build.sh` without a folder makes `build/Starmap Wiki.app` for a folder named `Starmap copy` in the project. It has its own settings, and its backups are in `build/Backups`.
 
-**Tests:** `blood test` checks the rules in `core/`. `./test.sh` also tests the real window, but it needs the original Starmap folder as `Test copy`, which is not in this repository. It takes three to four minutes, and the mouse and keyboard have to be left alone meanwhile. `./test.sh organizing` runs only that test in the window.
+**Tests:** `blood test` checks the rules in `core/`. `./test.sh` also tests the real window, but it needs the original Starmap folder as `Test copy`, which is not in this repository. It takes about four minutes, and the mouse and keyboard have to be left alone meanwhile. `./test.sh organizing` runs only that test in the window.
 
 ## License
 

@@ -14,6 +14,7 @@ extern void *blood_mac_nswindow(uint64_t host);
 // Written in Blood, in main.blood.
 extern void wiki_request(const uint8_t *path, size_t path_len, uint64_t task);
 extern int32_t wiki_write(int32_t how, const uint8_t *path, size_t path_len, const uint8_t *opened, size_t opened_len, const uint8_t *text, size_t text_len);
+extern uint64_t wiki_for_copy(const uint8_t *text, size_t text_len, uint8_t *into, size_t cap);
 extern uint64_t wiki_file(const uint8_t *path, size_t path_len, uint8_t *into, size_t cap);
 
 static NSString *Str(const uint8_t *p, size_t n) {
@@ -43,6 +44,9 @@ static NSArray<NSArray *> *ParagraphStyles(void) {
 }
 
 @implementation PageView
+
+/// The scratchpad is used beside other apps, so its buttons work with the first click.
+- (BOOL)acceptsFirstMouse:(NSEvent *)e { return self == g_page.pad || [super acceptsFirstMouse:e]; }
 
 - (BOOL)acceptsPreviewPanelControl:(QLPreviewPanel *)p { return YES; }
 - (void)beginPreviewPanelControl:(QLPreviewPanel *)p { p.dataSource = g_page; p.delegate = g_page; }
@@ -108,8 +112,12 @@ static NSArray<NSArray *> *ParagraphStyles(void) {
 /// What the web view shows, such as "/Pages/Home.md" or "/Models".
 - (NSString *)place { return [NSURLComponents componentsWithURL:self.web.URL ?: [NSURL URLWithString:@"about:blank"] resolvingAgainstBaseURL:NO].fragment ?: @""; }
 
-- (void)run:(NSString *)js with:(NSString *)path {
-    [self.web callAsyncJavaScript:js arguments:@{ @"path": path } inFrame:nil inContentWorld:WKContentWorld.pageWorld completionHandler:nil];
+/// The window that the commands for text go to.
+- (PageView *)front { return self.panel.keyWindow ? self.pad : self.web; }
+
+- (void)run:(NSString *)js with:(NSString *)path { [self run:js with:path in:self.web]; }
+- (void)run:(NSString *)js with:(NSString *)path in:(PageView *)web {
+    [web callAsyncJavaScript:js arguments:@{ @"path": path } inFrame:nil inContentWorld:WKContentWorld.pageWorld completionHandler:nil];
 }
 
 #pragma mark Files for the page
@@ -177,11 +185,25 @@ static NSArray<NSArray *> *ParagraphStyles(void) {
 
 #pragma mark Messages from the page
 
+static void CopyText(NSString *text) {
+    if (Testing()) { printf("would copy %s\n", text.UTF8String); return; }
+    [Clipboard() clearContents];
+    [Clipboard() setString:text forType:NSPasteboardTypeString];
+}
+
+/// The text of the scratchpad with links that count from the Starmap folder. They can get longer.
+static NSString *ForCopy(NSString *text) {
+    NSData *utf8 = [text dataUsingEncoding:NSUTF8StringEncoding];
+    NSMutableData *into = [NSMutableData dataWithLength:utf8.length * 3];
+    uint64_t n = wiki_for_copy(utf8.bytes, utf8.length, into.mutableBytes, into.length);
+    return n ? [[NSString alloc] initWithBytes:into.bytes length:n encoding:NSUTF8StringEncoding] : text;
+}
+
 - (void)userContentController:(WKUserContentController *)u didReceiveScriptMessage:(WKScriptMessage *)m replyHandler:(void (^)(id, NSString *))reply {
     if (!m.frameInfo.isMainFrame || ![m.body isKindOfClass:NSDictionary.class]) { reply(nil, @"refused"); return; }
     NSDictionary *b = m.body;
     if ([m.name isEqualToString:@"write"]) {
-        NSNumber *how = @{ @"save": @0, @"create": @1, @"aside": @2, @"move": @3, @"new": @4 }[b[@"how"] ?: @""];
+        NSNumber *how = @{ @"save": @0, @"create": @1, @"aside": @2, @"move": @3, @"new": @4, @"fill": @5 }[b[@"how"] ?: @""];
         NSData *path = [b[@"path"] dataUsingEncoding:NSUTF8StringEncoding];
         NSData *opened = [b[@"opened"] ?: @"" dataUsingEncoding:NSUTF8StringEncoding];
         NSData *text = [b[@"text"] dataUsingEncoding:NSUTF8StringEncoding];
@@ -191,7 +213,7 @@ static NSArray<NSArray *> *ParagraphStyles(void) {
     }
     NSString *what = b[@"do"];
     NSDictionary *file = b[@"file"] == NSNull.null ? nil : b[@"file"];
-    if ([what isEqualToString:@"ask"]) { [self ask:b reply:reply]; return; }
+    if ([what isEqualToString:@"ask"]) { [self ask:b in:m.webView.window reply:reply]; return; }
     if ([what isEqualToString:@"trash"]) { reply([self trash:b[@"path"] ?: @""], nil); return; }
     if ([what isEqualToString:@"take"]) {
         reply([self takeFilesFrom:[b[@"from"] isEqual:@"drop"] ? [NSPasteboard pasteboardWithName:NSPasteboardNameDrag] : Clipboard()], nil);
@@ -205,7 +227,8 @@ static NSArray<NSArray *> *ParagraphStyles(void) {
     } else if ([what isEqualToString:@"details"]) {
         self.details = b[@"rows"];
         [self tell];
-    } else if ([what isEqualToString:@"state"]) {
+    } else if ([what isEqualToString:@"state"] && m.webView == self.pad) self.padSource = [b[@"source"] boolValue];
+    else if ([what isEqualToString:@"state"]) {
         self.source = [b[@"source"] boolValue];
         self.pictureChosen = [b[@"picture"] boolValue];
     }
@@ -216,6 +239,8 @@ static NSArray<NSArray *> *ParagraphStyles(void) {
         self.picked = file;
         if (QLPreviewPanel.sharedPreviewPanelExists && QLPreviewPanel.sharedPreviewPanel.visible) [QLPreviewPanel.sharedPreviewPanel reloadData];
     } else if ([what isEqualToString:@"point"]) {
+        // A right click alone doesn't bring a window to the front, and the commands need to know which one it is.
+        [m.webView.window makeKeyWindow];
         self.pointed = file;
         self.inTable = [b[@"table"] boolValue];
         self.canStyle = [b[@"style"] boolValue];
@@ -224,6 +249,13 @@ static NSArray<NSArray *> *ParagraphStyles(void) {
     else if ([what isEqualToString:@"look"]) [self quickLook:nil];
     else if ([what isEqualToString:@"reveal"]) [self showInFinder:nil];
     else if ([what isEqualToString:@"copy"]) [self copyLink:nil];
+    // The last two are from the scratchpad. The main window shows the page.
+    else if ([what isEqualToString:@"copyText"]) CopyText(ForCopy(b[@"text"]));
+    else if ([what isEqualToString:@"show"]) {
+        [self.web.window makeKeyAndOrderFront:nil];
+        [self takeKeysBack];
+        [self run:@"wiki.open(path)" with:b[@"path"]];
+    }
     else if ([what isEqualToString:@"blender"]) [self openInBlender:file[@"path"]];
     else if ([what isEqualToString:@"browse"]) [self browse:[NSURL URLWithString:b[@"url"] ?: @""]];
     reply(nil, nil);
@@ -261,11 +293,7 @@ static NSArray<NSArray *> *ParagraphStyles(void) {
     else if (file) [NSWorkspace.sharedWorkspace activateFileViewerSelectingURLs:@[ file ]];
 }
 
-- (void)copyLink:(id)s {
-    if (Testing()) { printf("would copy %s\n", self.file[@"link"].UTF8String); return; }
-    [Clipboard() clearContents];
-    [Clipboard() setString:self.file[@"link"] forType:NSPasteboardTypeString];
-}
+- (void)copyLink:(id)s { CopyText(self.file[@"link"]); }
 
 - (void)addFormat:(NSArray *)i to:(NSMenu *)menu {
     NSMenuItem *item = [menu addItemWithTitle:i[0] action:@selector(format:) keyEquivalent:i[2]];
@@ -274,7 +302,7 @@ static NSArray<NSArray *> *ParagraphStyles(void) {
     item.target = self;
 }
 
-- (void)format:(NSMenuItem *)s { [self run:@"wiki.format(path)" with:s.representedObject]; }
+- (void)format:(NSMenuItem *)s { [self run:@"wiki.format(path)" with:s.representedObject in:self.front]; }
 
 - (void)addTableCommands:(NSMenu *)menu {
     for (NSArray *i in @[ @[ @"Add Row Above", @"rowAbove" ], @[ @"Add Row Below", @"rowBelow" ], @[ @"Add Column Before", @"columnBefore" ], @[ @"Add Column After", @"columnAfter" ], @[], @[ @"Delete Row", @"deleteRow" ], @[ @"Delete Column", @"deleteColumn" ], @[ @"Delete Table", @"deleteTable" ] ]) {
@@ -288,7 +316,7 @@ static NSArray<NSArray *> *ParagraphStyles(void) {
 - (void)resizeText:(NSMenuItem *)s { web_resize((int32_t)s.tag); }
 - (void)switchTheme:(id)s { web_switch_theme(); }
 - (void)toggleSidebar:(id)s { self.sidebarPressed = YES; [self tell]; }
-- (void)showSource:(id)s { [self run:@"wiki.source()" with:@""]; }
+- (void)showSource:(id)s { [self run:@"wiki.source()" with:@"" in:self.front]; }
 - (void)goBeside:(NSMenuItem *)s { [self run:@"wiki.beside(path)" with:s.tag > 0 ? @"next" : @"previous"]; }
 /// The picture under the pointer, or else the selected one.
 - (void)editCaption:(id)s { [self run:@"wiki.caption(path)" with:self.pointed ? @"pointed" : @"selected"]; }
@@ -296,18 +324,25 @@ static NSArray<NSArray *> *ParagraphStyles(void) {
 
 /// Commands that begin with typing: search, Quick Open and Find.
 - (void)find:(NSMenuItem *)s {
-    [self.web.window makeFirstResponder:self.web];
-    [self run:@"wiki.find(path)" with:s.representedObject];
+    // Searching all pages and Quick Open are only in the main window.
+    PageView *web = [@[ @"all", @"open" ] containsObject:s.representedObject] ? self.web : self.front;
+    [web.window makeKeyWindow];
+    [web.window makeFirstResponder:web];
+    [self run:@"wiki.find(path)" with:s.representedObject in:web];
 }
 
 - (BOOL)validateMenuItem:(NSMenuItem *)i {
+    BOOL pad = self.front == self.pad, source = pad ? self.padSource : self.source;
+    // The open page behind the scratchpad must not be changed by mistake.
+    if (pad && !self.pointed && [@[ @"openFile:", @"quickLook:", @"showInFinder:", @"copyLink:", @"renamePage:", @"movePage:", @"trashPage:", @"setPreview:", @"editCaption:" ] containsObject:NSStringFromSelector(i.action)]) return NO;
+    if (i.action == @selector(showScratchpad:)) { i.title = pad ? @"Hide Scratchpad" : @"Show Scratchpad"; return YES; }
     if (i.action == @selector(toggleSidebar:)) i.title = self.sidebar ? @"Hide Sidebar" : @"Show Sidebar";
     if (i.action == @selector(switchTheme:)) i.title = web_opposite() ? @"Use System Appearance" : web_is_dark() ? @"Use Light Appearance" : @"Use Dark Appearance";
     if (i.action == @selector(resizeText:)) return web_can_resize((int32_t)i.tag);
     if (i.action == @selector(toggleInspector:)) i.title = web_inspector() ? @"Hide Inspector" : @"Show Inspector";
     if (i.action == @selector(showSource:)) {
-        i.title = self.source ? @"Hide Markdown Source" : @"Show Markdown Source";
-        return [self.place hasPrefix:@"/Pages/"];
+        i.title = source ? @"Hide Markdown Source" : @"Show Markdown Source";
+        return pad || [self.place hasPrefix:@"/Pages/"];
     }
     if (i.action == @selector(editCaption:)) return self.pointed ? self.picturePointed : self.pictureChosen;
     if (i.action == @selector(chooseLanguage:)) {
@@ -316,7 +351,7 @@ static NSArray<NSArray *> *ParagraphStyles(void) {
     }
     if (i.action == @selector(toggleSidebar:) || i.action == @selector(goTo:) || i.action == @selector(switchTheme:) || i.action == @selector(find:) || i.action == @selector(toggleInspector:) || i.action == @selector(goBeside:)) return !self.web.window.attachedSheet;
     if ([self respondsToSelector:i.action] && [@[ @"newPage:", @"renamePage:", @"movePage:", @"trashPage:", @"setPreview:" ] containsObject:NSStringFromSelector(i.action)]) return [self canOrganize:i.action];
-    if (i.action == @selector(format:)) return [self.place hasPrefix:@"/Pages/"] && !self.source;
+    if (i.action == @selector(format:)) return (pad || [self.place hasPrefix:@"/Pages/"]) && !source;
     return self.file != nil;
 }
 
@@ -358,20 +393,21 @@ static NSArray<NSArray *> *ParagraphStyles(void) {
     [self addSpellingMenusTo:edit];
     add(view, 0, @"Hide Sidebar", @selector(toggleSidebar:), @"s", NSEventModifierFlagControl);
     add(view, 1, @"Show Inspector", @selector(toggleInspector:), @"i", NSEventModifierFlagOption);
-    [view insertItem:NSMenuItem.separatorItem atIndex:2];
-    add(view, 3, @"Show Markdown Source", @selector(showSource:), @"u", NSEventModifierFlagOption);
-    [view insertItem:NSMenuItem.separatorItem atIndex:4];
-    add(view, 5, @"Make Text Bigger", @selector(resizeText:), @"+", 0).tag = 1;
+    add(view, 2, @"Show Scratchpad", @selector(showScratchpad:), @"n", NSEventModifierFlagShift);
+    [view insertItem:NSMenuItem.separatorItem atIndex:3];
+    add(view, 4, @"Show Markdown Source", @selector(showSource:), @"u", NSEventModifierFlagOption);
+    [view insertItem:NSMenuItem.separatorItem atIndex:5];
+    add(view, 6, @"Make Text Bigger", @selector(resizeText:), @"+", 0).tag = 1;
     // Command-Plus also works without the Shift key.
-    NSMenuItem *plus = add(view, 6, @"Make Text Bigger", @selector(resizeText:), @"=", 0);
+    NSMenuItem *plus = add(view, 7, @"Make Text Bigger", @selector(resizeText:), @"=", 0);
     plus.tag = 1;
     plus.hidden = YES;
     plus.allowsKeyEquivalentWhenHidden = YES;
-    add(view, 7, @"Make Text Smaller", @selector(resizeText:), @"-", 0).tag = -1;
-    add(view, 8, @"Make Text Normal Size", @selector(resizeText:), @"0", 0).tag = 0;
-    [view insertItem:NSMenuItem.separatorItem atIndex:9];
-    add(view, 10, @"Use Dark Appearance", @selector(switchTheme:), @"", 0);
-    [view insertItem:NSMenuItem.separatorItem atIndex:11];
+    add(view, 8, @"Make Text Smaller", @selector(resizeText:), @"-", 0).tag = -1;
+    add(view, 9, @"Make Text Normal Size", @selector(resizeText:), @"0", 0).tag = 0;
+    [view insertItem:NSMenuItem.separatorItem atIndex:10];
+    add(view, 11, @"Use Dark Appearance", @selector(switchTheme:), @"", 0);
+    [view insertItem:NSMenuItem.separatorItem atIndex:12];
 
     NSMenu *go = [[NSMenu alloc] initWithTitle:@"Go"];
     add(go, 0, @"Back", @selector(goBack:), @"[", 0);
@@ -538,6 +574,7 @@ static void FolderChanged(ConstFSEventStreamRef s, void *x, size_t n, void *path
     g_page.folderChanged = YES;
     [g_page tell];
     [g_page run:@"wiki.changed()" with:@""];
+    if (g_page.pad) [g_page run:@"wiki.changed()" with:@"" in:g_page.pad];
 }
 
 /// Tells Blood and the page about every change in the folder, also those made by other apps.
@@ -551,10 +588,10 @@ void web_watch(const uint8_t *folder, size_t folder_len) {
 }
 
 /// Runs JavaScript and waits for the answer, for at most five seconds.
-static id Ask(NSString *js, NSDictionary *arguments) {
+static id Ask(WKWebView *web, NSString *js, NSDictionary *arguments) {
     __block id answer = nil;
     __block BOOL done = NO;
-    [g_page.web callAsyncJavaScript:js arguments:arguments inFrame:nil inContentWorld:WKContentWorld.pageWorld completionHandler:^(id r, NSError *e) {
+    [web callAsyncJavaScript:js arguments:arguments inFrame:nil inContentWorld:WKContentWorld.pageWorld completionHandler:^(id r, NSError *e) {
         answer = r;
         done = YES;
     }];
@@ -563,10 +600,9 @@ static id Ask(NSString *js, NSDictionary *arguments) {
     return answer;
 }
 
-/// The app is about to quit: saves everything, and asks about pages that can't be saved as they are.
-void web_finish(void) {
-    if (!g_page) return;
-    for (NSDictionary *page in Ask(@"return await wiki.finish()", nil)) {
+/// Saves everything in one window, and asks about pages that can't be saved as they are.
+static void Finish(WKWebView *web) {
+    for (NSDictionary *page in Ask(web, @"return await wiki.finish()", nil)) {
         BOOL failed = [page[@"trouble"] isEqual:@"failed"];
         NSAlert *alert = [NSAlert new];
         alert.messageText = [NSString stringWithFormat:failed ? @"“%@” couldn’t be saved" : [page[@"trouble"] isEqual:@"deleted"] ? @"“%@” was deleted by another app" : @"“%@” was changed by another app", [[page[@"path"] lastPathComponent] stringByDeletingPathExtension]];
@@ -577,8 +613,14 @@ void web_finish(void) {
         do {
             if (Testing()) printf("question: %s\n", alert.messageText.UTF8String);
             first = Testing() ? !failed : [alert runModal] == NSAlertFirstButtonReturn;
-        } while (![Ask(@"return await wiki.resolve(path, how)", @{ @"path": page[@"path"], @"how": failed ? @"save" : first ? @"keepMine" : @"useTheirs" }) boolValue] && first && !Testing());
+        } while (![Ask(web, @"return await wiki.resolve(path, how)", @{ @"path": page[@"path"], @"how": failed ? @"save" : first ? @"keepMine" : @"useTheirs" }) boolValue] && first && !Testing());
     }
+}
+
+/// The app is about to quit.
+void web_finish(void) {
+    if (g_page.pad) Finish(g_page.pad);
+    if (g_page) Finish(g_page.web);
 }
 
 /// Empties the pipe that woke the window. Returns 1 if the sidebar command was chosen, plus 2 if the folder changed.

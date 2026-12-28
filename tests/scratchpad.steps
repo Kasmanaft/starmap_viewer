@@ -1,0 +1,116 @@
+js wiki.go('/Pages/Ships/Two-crew lander.md')
+wait 0.6
+menu Show Scratchpad
+wait 1.2
+focus
+in scratchpad
+js (window.buttons = () => [...document.querySelectorAll('footer button')].map(b => b.textContent + (b.disabled ? ' (off)' : '')), buttons())
+type Landing legs
+key return
+type Too thin next to [[star gat
+wait 0.3
+key return
+type , so ask about them.
+key return
+type - One
+key return
+type Two
+wait 1.4
+sh cat "$(dirname "$STARMAP_BACKUPS")/Scratchpad.md"; ls "$STARMAP_ROOT/Pages"
+js buttons()
+click footer .main
+wait 0.3
+js buttons()
+js (getSelection().selectAllChildren(document.querySelector('.ProseMirror p')), 1)
+wait 0.2
+menu Bold
+wait 1.3
+sh head -1 "$(dirname "$STARMAP_BACKUPS")/Scratchpad.md"
+menu Bold
+menu Rename…
+menu Move to Trash
+menu Copy Markdown Link
+menu Edit Caption…
+js (getSelection().collapseToEnd(), 1)
+menu Hide Scratchpad
+wait 0.4
+focus
+in main
+js [wiki.here(), document.querySelector('.ProseMirror').textContent.includes('Landing legs')]
+menu Show Scratchpad
+wait 0.4
+focus
+in scratchpad
+type , at least
+answer Star gates|Technology
+answer Landing legs|Ships
+click footer button:nth-child(2)
+wait 1.5
+focus
+js buttons()
+sh cat "$(dirname "$STARMAP_BACKUPS")/Scratchpad.md" "$STARMAP_ROOT/Pages/Ships/Landing legs.md"; python3 -I "$TESTS/links.py" "$STARMAP_ROOT"
+in main
+js wiki.here()
+menu Show Scratchpad
+wait 0.3
+in scratchpad
+type Something else
+click footer button:nth-child(1)
+wait 0.5
+focus
+js buttons()
+sh cat "$(dirname "$STARMAP_BACKUPS")/Scratchpad.md"; cat "$STARMAP_BACKUPS"/*/"Scratchpad "*.md; ls "$STARMAP_BACKUPS"/*
+key z cmd
+wait 1.3
+sh cat "$(dirname "$STARMAP_BACKUPS")/Scratchpad.md"
+sh rm "$(dirname "$STARMAP_BACKUPS")/Scratchpad.md"
+type  and more
+wait 1.4
+js document.querySelector('.bar')?.textContent ?? 'no question'
+sh cat "$(dirname "$STARMAP_BACKUPS")/Scratchpad.md"
+sh echo "Written by an agent" > "$(dirname "$STARMAP_BACKUPS")/Scratchpad.md"
+click footer .main
+type !
+wait 1.4
+js document.querySelector('.bar')?.textContent ?? 'no question'
+click .bar button
+wait 0.6
+sh cat "$(dirname "$STARMAP_BACKUPS")/Scratchpad.md"
+menu Show Markdown Source
+wait 0.3
+js document.querySelector('.markdown').textContent
+menu Bold
+menu Hide Markdown Source
+wait 0.3
+js !!document.querySelector('.markdown')
+type  [[star gat
+wait 0.3
+key return
+menu Hide Scratchpad
+wait 0.5
+in main
+js wiki.go('/Pages/Technology/Star gates.md')
+wait 0.6
+answer Jump gates
+menu Rename…
+wait 1.5
+menu Show Scratchpad
+wait 0.5
+in scratchpad
+js [document.querySelector('.ProseMirror').textContent, document.querySelector('.ProseMirror a').getAttribute('href'), document.querySelectorAll('.missing, .bar').length]
+menu Find…
+wait 0.2
+type else
+wait 0.2
+js document.querySelector('.find .where').textContent
+key escape
+js (getSelection().collapseToEnd(), 1)
+menu Close
+wait 0.4
+focus
+key n cmd+shift
+wait 0.4
+focus
+in scratchpad
+type  before quitting
+quit

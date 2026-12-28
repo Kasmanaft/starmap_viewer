@@ -19,7 +19,7 @@ app="build/Starmap Wiki.app"
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/editor"
 $blood build app.main -o "$app/Contents/MacOS/StarmapWiki"
-cp editor/dist/{index.html,page.css,page.js} "$app/Contents/Resources/editor/"
+cp editor/dist/{index.html,scratchpad.html,page.css,page.js,scratchpad.js} "$app/Contents/Resources/editor/"
 # Drawing the icon takes a while, so it is only done after a change.
 [[ build/icon.icns -nt app/icon.swift ]] || swift app/icon.swift build/icon.icns
 cp build/icon.icns "$app/Contents/Resources/"

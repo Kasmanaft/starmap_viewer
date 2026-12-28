@@ -1,0 +1,51 @@
+namespace core
+
+test "the scratchpad is outside the Starmap folder and is saved like a page" {
+    provide { std.sys.Host, Renamex, SystemSwap } {
+        let dir = std.test.TempDir.with_prefix("starmap")?
+        defer std.test.TempDir.close_quiet(move dir)
+        let p = place(dir, "One.\n")?
+        assert file_for(p.root, SCRATCHPAD) is .None
+        assert scratchpad(p) == "${dir.path()}/Scratchpad.md"
+        create(p, SCRATCHPAD, "A n")?
+        save(p, SCRATCHPAD, "A n", "A note.\n")?
+        assert std.sys.Fs.read_text(scratchpad(p))? == "A note.\n"
+        // Before the text is cleared, a copy goes to the backups under a name that Finder shows.
+        keep_aside(p, SCRATCHPAD, "A note.\n")?
+        let names: Vec<str> = []
+        for e in std.sys.Fs.list("${p.backups}/${today()?}")? { names.push(e.name.clone()) }
+        assert names.len() == 2
+        for n in names { assert n.starts_with("Scratchpad") }
+        assert library(p.root)?.len() == 1
+    }
+}
+
+const NOTE: str = "See [Star gates](Technology/Star%20gates.md) and ![a](../Pictures/a.png).\n"
+
+test "links in the scratchpad still work in a page and make sense to an agent" {
+    assert for_copy(NOTE) == "See [Star gates](Pages/Technology/Star%20gates.md) and ![a](Pictures/a.png).\n"
+    assert page_from(NOTE, "/Pages/Note.md") == "# Note\n\n$NOTE"
+    assert page_from(NOTE, "/Pages/Ships/Note.md") == "# Note\n\nSee [Star gates](../Technology/Star%20gates.md) and ![a](../../Pictures/a.png).\n"
+}
+
+test "a page from the scratchpad has one title" {
+    assert page_from("# Moon base\n\nText.\n", "/Pages/Moon.md") == "# Moon base\n\nText.\n"
+    assert page_from("Moon base\n\nText.\n", "/Pages/Moon base.md") == "# Moon base\n\nText.\n"
+    assert page_from("Moon base\n", "/Pages/Moon base.md") == "# Moon base\n"
+    assert page_from("- One\n- Two\n", "/Pages/List.md") == "# List\n\n- One\n- Two\n"
+}
+
+test "links in the scratchpad follow a page that moves" {
+    provide { std.sys.Host, Renamex, SystemSwap } {
+        let dir = std.test.TempDir.with_prefix("starmap")?
+        defer std.test.TempDir.close_quiet(move dir)
+        let p = gates(dir)?
+        create(p, SCRATCHPAD, "Ask about [Star gates](Technology/Star%20gates.md).\n")?
+        assert move_page(p, GATES, "/Pages/Ships/Jump gates.md")?.is_empty()
+        assert std.sys.Fs.read_text(scratchpad(p))? == "Ask about [Jump gates](Ships/Jump%20gates.md).\n"
+        // Without a link to the page, the text is left alone.
+        let before = std.sys.Fs.stat(scratchpad(p))?.inode
+        assert move_page(p, "/Pages/Alone.md", "/Pages/Ships/Alone.md")?.is_empty()
+        assert std.sys.Fs.stat(scratchpad(p))?.inode == before
+    }
+}

@@ -8,7 +8,9 @@ typedef void (^Reply)(id, NSString *);
 @end
 
 @interface Page : NSObject <WKURLSchemeHandler, WKScriptMessageHandlerWithReply, WKNavigationDelegate, NSMenuItemValidation, QLPreviewPanelDataSource, QLPreviewPanelDelegate>
-@property (strong) PageView *web;
+/// The page in Blood's window, and the one in the scratchpad window once that was opened.
+@property (strong) PageView *web, *pad;
+@property (strong) NSPanel *panel;
 @property (strong) NSMutableDictionary<NSNumber *, id<WKURLSchemeTask>> *tasks;
 @property (strong) NSCache<NSString *, NSData *> *thumbs;
 @property (strong) NSOperationQueue *drawing;
@@ -20,7 +22,7 @@ typedef void (^Reply)(id, NSString *);
 @property (copy) NSArray<NSString *> *groups;
 @property uint64_t nextTask;
 @property int wake, wakeRead;
-@property BOOL sidebar, sidebarPressed, folderChanged, inTable, canStyle, menuWanted, source, pictureChosen, picturePointed;
+@property BOOL sidebar, sidebarPressed, folderChanged, inTable, canStyle, menuWanted, source, padSource, pictureChosen, picturePointed;
 /// The rows of the inspector, as web_details gives them to Blood.
 @property (copy) NSString *details;
 /// The language for spelling, such as "en_CA".
@@ -28,6 +30,7 @@ typedef void (^Reply)(id, NSString *);
 - (NSDictionary<NSString *, NSString *> *)file;
 - (NSString *)place;
 - (void)run:(NSString *)js with:(NSString *)path;
+- (void)run:(NSString *)js with:(NSString *)path in:(PageView *)web;
 - (void)tell;
 - (void)addTableCommands:(NSMenu *)menu;
 - (void)addFormat:(NSArray *)i to:(NSMenu *)menu;
@@ -35,7 +38,7 @@ typedef void (^Reply)(id, NSString *);
 
 /// Commands that change the folder, in organize.m.
 @interface Page (Organize) <NSMenuDelegate>
-- (void)ask:(NSDictionary *)question reply:(Reply)reply;
+- (void)ask:(NSDictionary *)question in:(NSWindow *)window reply:(Reply)reply;
 - (NSString *)trash:(NSString *)path;
 - (NSArray<NSString *> *)takeFilesFrom:(NSPasteboard *)board;
 - (void)addFileCommands:(NSMenu *)menu;
@@ -47,6 +50,11 @@ typedef void (^Reply)(id, NSString *);
 - (void)renamePage:(id)s;
 - (void)trashPage:(id)s;
 - (void)setPreview:(id)s;
+@end
+
+/// The scratchpad window, in scratchpad.m.
+@interface Page (Scratchpad)
+- (void)showScratchpad:(id)s;
 @end
 
 /// Everything the app remembers, in settings.m.

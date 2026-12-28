@@ -47,7 +47,7 @@ uint32_t web_can_resize(int32_t by) { return by ? g_size + by >= 0 && g_size + b
 void web_resize(int32_t by) {
     if (!g_page || !web_can_resize(by)) return;
     g_size = by ? g_size + by : kNormalSize;
-    g_page.web.pageZoom = kSizes[g_size] / 100.0;
+    g_page.web.pageZoom = g_page.pad.pageZoom = kSizes[g_size] / 100.0;
     [Settings() setInteger:kSizes[g_size] forKey:@"TextSize"];
     [g_page tell];
 }

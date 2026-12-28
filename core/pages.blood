@@ -40,6 +40,7 @@ priv const SWAP: u32 = 2
 priv const EXCLUSIVE: u32 = 4
 
 fn page_file(p: Place, path: str) -> str fails { Refused } {
+    if path == SCRATCHPAD { return scratchpad(p) }
     if path.starts_with("/Pages/") && path.ends_with(".md") {
         if file_for(p.root, path) is .Some(file) { return file }
     }
@@ -79,7 +80,8 @@ pub fn create(p: Place, path: str, text: str) needs { std.sys.Fs, Swap } fails {
 /// Puts a version that is about to be given up beside the backups, with the time in its name.
 pub fn keep_aside(p: Place, path: str, text: str) needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError, Refused } {
     let _ = page_file(p, path)?
-    let to = aside_name(p, path[..path.len() - ".md".len()], ".md")?
+    let name = backup_name(path)
+    let to = aside_name(p, name[..name.len() - ".md".len()], ".md")?
     std.sys.Fs.make_dir_all(folder_of(to))?
     std.sys.write_text(to, text)?
 }
@@ -100,7 +102,7 @@ fn aside_name(p: Place, path: str, ending: str) -> str needs { std.sys.Fs, std.s
 fn back_up(p: Place, path: str, text: str) needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
     let today = std.time.local(std.sys.Clock.wall())?.date
     let day = "${p.backups}/${std.time.format_date(today)}"
-    let to = "$day$path"
+    let to = "$day${backup_name(path)}"
     if std.sys.Fs.exists(to)? { return }
     if !std.sys.Fs.exists(day)? { remove_old(p.backups, std.time.days_from_civil(today))? }
     std.sys.Fs.make_dir_all(folder_of(to))?

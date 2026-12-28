@@ -2,6 +2,7 @@ import { Editor, defaultValueCtx, editorViewCtx, editorViewOptionsCtx, parserCtx
 import { commonmark, imageSchema, insertHrInputRule, remarkPreserveEmptyLinePlugin, syncHeadingIdPlugin } from '@milkdown/kit/preset/commonmark'
 import { gfm, taskCheckboxPlugin } from '@milkdown/kit/preset/gfm'
 import { history } from '@milkdown/kit/plugin/history'
+import { closeHistory } from '@milkdown/kit/prose/history'
 import { Plugin, TextSelection } from '@milkdown/kit/prose/state'
 import { Decoration, DecorationSet } from '@milkdown/kit/prose/view'
 import { $prose, $view } from '@milkdown/kit/utils'
@@ -105,6 +106,13 @@ export async function open(root, source, { from = '/Pages/Page.md', exists = () 
       view.dispatch(tr.setSelection(TextSelection.create(tr.doc, end + 1)).setMeta('addToHistory', false))
       view.focus()
     },
+    /** Puts the cursor behind the last letter. */
+    end() {
+      view.dispatch(view.state.tr.setSelection(TextSelection.atEnd(view.state.doc)).scrollIntoView())
+      view.focus()
+    },
+    /** Undo brings everything back, also what was typed just before. */
+    clear: () => view.dispatch(closeHistory(view.state.tr).delete(0, view.state.doc.content.size)),
     plain: () => front + serialize(view.state.doc),
     /** Shows a newer version from disk. The cursor and everything that is the same stay in place. */
     update(text) {

@@ -1,6 +1,6 @@
 # Starmap Wiki: initial specification
 
-Version 0.4, 27 December 2026. "Starmap Wiki" is a working title. Changes since 0.1: the app is written in Blood instead of Swift, with Blood's own interface library (section 6), and milestones 0 to 4 have results (section 8). Leo asked for two controls in the toolbar: text size, and light or dark (section 5).
+Version 0.5, 28 December 2026. "Starmap Wiki" is a working title. Changes since 0.1: the app is written in Blood instead of Swift, with Blood's own interface library (section 6), and milestones 0 to 4 have results (section 8). Leo asked for two controls in the toolbar: text size, and light or dark (section 5). After version 1, Leo asked for a scratchpad (section 3).
 
 ## 1. What we are building
 
@@ -127,6 +127,14 @@ There are **no Markdown pages yet**. The seven documents currently live in Leo's
 - Quick Open (⌘O): type part of a name, press Return.
 - Find in page (⌘F).
 - Plain text search in memory is enough. No embeddings and no index files.
+
+### Scratchpad
+
+Leo asked for this after version 1. The idea comes from the Scratch window in Leo's MD Editor.
+
+- A small second window that stays in front of other apps, with the same editor. It opens with ⇧⌘N or the pencil in the toolbar.
+- One text, for notes that aren't a page yet. It is saved like a page and stays until it is cleared. It is outside the Starmap folder, so agents and the sidebar never see it.
+- Copy gives Markdown with links that count from the Starmap folder. Save as Page asks for a name and a group, and rewrites the links for the new page. Clear can be undone and keeps a copy in the backups. When a page moves, links to it in the scratchpad follow.
 
 ### Proofreading
 

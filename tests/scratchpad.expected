@@ -1,0 +1,66 @@
+
+focus: scratchpad
+["Clear (off)","Save as Page… (off)","Copy (off)"]
+Landing legs
+
+Too thin next to [Star gates](Technology/Star%20gates.md), so ask about them.
+
+- One
+- Two
+Home.md
+Ships
+Technology
+["Clear","Save as Page…","Copy"]
+would copy Landing legs
+
+Too thin next to [Star gates](Pages/Technology/Star%20gates.md), so ask about them.
+
+- One
+- Two
+["Clear","Save as Page…","Copied"]
+1
+**Landing legs**
+not available: Rename…
+not available: Move to Trash
+not available: Copy Markdown Link
+not available: Edit Caption…
+1
+focus: window
+["/Pages/Ships/Two-crew lander.md",false]
+focus: scratchpad
+question: Save as Page
+message: A page named “Star gates” already exists in “Technology” Choose another name.
+question: Save as Page
+focus: window
+["Clear (off)","Save as Page… (off)","Copy (off)"]
+# Landing legs
+
+Landing legs, at least
+
+Too thin next to [Star gates](../Technology/Star%20gates.md), so ask about them.
+
+- One
+- Two
+77 links checked
+"/Pages/Ships/Landing legs.md"
+focus: scratchpad
+["Clear (off)","Save as Page… (off)","Copy (off)"]
+Something else
+Scratchpad TIME.md
+Scratchpad.md
+Something else
+"no question"
+Something else and more
+would copy Something else and more
+"The scratchpad was changed by another appKeep MineUse TheirsCompare"
+Something else and more!
+"Something else and more!\n"
+not available: Bold
+false
+
+question: Rename “Star gates”
+["Something else and more! Jump gates","Technology/Jump%20gates.md",0]
+"1 of 1"
+1
+focus: window
+focus: scratchpad

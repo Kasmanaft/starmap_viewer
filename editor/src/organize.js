@@ -1,9 +1,10 @@
 // Making, renaming, moving and deleting pages. Blood changes the files and all the links.
 import { groupOf, isPage, nameOf } from './links.js'
 
-const TAKEN = 1, FAILED = 2, LINKS_LEFT = 3
+export const TAKEN = 1
+const FAILED = 2, LINKS_LEFT = 3
 const write = (how, path, text = '') => webkit.messageHandlers.write.postMessage({ how, path, text, opened: '' })
-const pathFor = (group, name) => `/Pages/${group && group + '/'}${name}.md`
+export const pathFor = (group, name) => `/Pages/${group && group + '/'}${name}.md`
 
 /** `wiki` is made in page.js. */
 export function organizer(wiki) {

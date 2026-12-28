@@ -41,7 +41,7 @@ static BOOL GoodName(NSString *s) {
 
 /// A standard Mac dialog. "name" adds a field for a name, and "groups" a menu with the groups. The
 /// answer is null after Cancel. With "free", the text can be anything, also nothing.
-- (void)ask:(NSDictionary *)q reply:(Reply)reply {
+- (void)ask:(NSDictionary *)q in:(NSWindow *)window reply:(Reply)reply {
     NSArray<NSString *> *groups = q[@"groups"];
     if (Testing()) {
         NSString *text = [@[ q[@"title"], q[@"info"] ?: @"" ] componentsJoinedByString:@" "];
@@ -92,7 +92,7 @@ static BOOL GoodName(NSString *s) {
         ok.enabled = good();
         watch = [NSNotificationCenter.defaultCenter addObserverForName:NSControlTextDidChangeNotification object:name queue:nil usingBlock:^(NSNotification *n) { ok.enabled = good(); }];
     }
-    [alert beginSheetModalForWindow:self.web.window completionHandler:^(NSModalResponse r) {
+    [alert beginSheetModalForWindow:window completionHandler:^(NSModalResponse r) {
         if (watch) [NSNotificationCenter.defaultCenter removeObserver:watch];
         [self takeKeysBack];
         NSString *chosen = group.indexOfSelectedItem > 0 ? group.titleOfSelectedItem : @"";
@@ -103,6 +103,7 @@ static BOOL GoodName(NSString *s) {
 /// After a dialog closes, the keys go back to the page. macOS doesn't do that by itself here.
 - (void)takeKeysBack {
     dispatch_async(dispatch_get_main_queue(), ^{
+        if (self.panel.keyWindow) { [self.panel makeFirstResponder:self.pad]; return; }
         if (self.web.window.attachedSheet || (NSApp.keyWindow && NSApp.keyWindow != self.web.window)) return;
         [self.web.window makeKeyWindow];
         [self.web.window makeFirstResponder:self.web];
@@ -168,7 +169,7 @@ static BOOL GoodName(NSString *s) {
     NSString *model = self.file[@"path"];
     void (^use)(NSURL *) = ^(NSURL *url) {
         if (Add(kPreview, model, PNG([NSData dataWithContentsOfURL:url]))) return;
-        [self ask:@{ @"title": @"This picture can’t be used" } reply:^(id r, NSString *e) {}];
+        [self ask:@{ @"title": @"This picture can’t be used" } in:self.web.window reply:^(id r, NSString *e) {}];
     };
     if (Testing()) {
         NSString *answer = PreparedAnswer([@"Preview picture for " stringByAppendingString:model]);

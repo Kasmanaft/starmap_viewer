@@ -35,6 +35,7 @@ Group
       Group 
       Group 
       StaticText Home
+      Button Show Scratchpad
       Button Search
       Button Make Text Smaller
       Button Make Text Bigger
@@ -79,6 +80,7 @@ Group
       Button Back
       Group 
       StaticText Pole cargo ship
+      Button Show Scratchpad
       Button Search
       Button Make Text Smaller
       Button Make Text Bigger
@@ -187,6 +189,7 @@ Group
       Button Back
       Group 
       StaticText Constructor ship
+      Button Show Scratchpad
       Button Search
       Button Make Text Smaller
       Button Make Text Bigger
@@ -276,6 +279,7 @@ question: Caption
 "“Antigravity plate” doesn’t existCreate Page"
 Hide Sidebar ⌃⌘S
 Hide Inspector ⌥⌘I
+Show Scratchpad ⇧⌘N
 Show Markdown Source ⌥⌘U
 Make Text Bigger ⌘+
 Make Text Smaller ⌘-
@@ -319,6 +323,7 @@ Group
       Button Back
       Group 
       StaticText Models
+      Button Show Scratchpad
       Button Search
       Button Make Text Smaller
       Button Make Text Bigger

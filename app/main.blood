@@ -31,6 +31,8 @@ extern service Web {
     fn toggle_inspector() = "web_toggle_inspector"
     fn details(mut into: [u8]) -> u64 = "web_details"
     fn detail(row: u32) = "web_detail"
+    fn scratchpad() = "web_scratchpad"
+    fn scratchpad_shown() -> u32 = "web_scratchpad_shown"
 }
 
 priv const SIDEBAR_W: f32 = 220.0
@@ -40,7 +42,7 @@ priv const HOME: str = "/Pages/Home.md"
 priv const SEARCH: str = "/Search"
 
 @derive(Copy, Eq)
-enum Msg { Open(u64), Step(i32), Resize(i32), Search, SwitchTheme, ToggleSidebar, Detail(u64), ToggleInspector, News }
+enum Msg { Open(u64), Step(i32), Resize(i32), Search, Scratchpad, SwitchTheme, ToggleSidebar, Detail(u64), ToggleInspector, News }
 
 /// A row in the sidebar. A group's name has no path.
 struct Item {
@@ -71,6 +73,8 @@ struct State {
     accent: u32 = 0
     /// True while the window is light in a dark system, or the other way around.
     opposite: bool = false
+    /// True while the scratchpad window is open.
+    scratchpad: bool = false
     /// The text size in percent.
     size: i32 = 100
     can_shrink: bool = true
@@ -108,6 +112,8 @@ fn answer(path: str, task: u64) needs { std.sys.Fs, std.sys.Env, Web } fails { s
     let wanted = if small { path["/thumb".len()..].clone() } else { path.clone() }
     let file = if path.starts_with("/editor/") && !path.contains("..") {
         "${editor_dir()?}/${path["/editor/".len()..]}"
+    } else if path == core.SCRATCHPAD {
+        core.scratchpad(place())
     } else {
         let .Some(inside) = core.file_for(root(), wanted) else {
             Web.reply(task, "text/plain", "", 403)
@@ -132,6 +138,15 @@ pub fn on_request(path: [u8], task: u64) {
     }
 }
 
+/// Writes `text` from the scratchpad into `into`, as it is for another app, and returns its length, or 0 if it doesn't fit.
+@export("wiki_for_copy")
+pub fn on_copy(text: [u8], mut into: [u8]) -> u64 {
+    let out = core.for_copy((try std.bytes.to_str(text)).ok() ?? "")
+    if out.len() > into.len { return 0 }
+    for i in 0..out.len() { into[i] = out.byte(i) }
+    out.len()
+}
+
 /// Writes the file on disk for `path` into `into` and returns its length, or 0 if the app must not touch it.
 @export("wiki_file")
 pub fn on_file(path: [u8], mut into: [u8]) -> u64 {
@@ -151,6 +166,8 @@ const KEEP_ASIDE: i32 = 2
 const MOVE: i32 = 3
 /// A page with only its title.
 const NEW: i32 = 4
+/// A page with the text of the scratchpad.
+const FROM_SCRATCHPAD: i32 = 5
 
 /// Returns 0 once it is done, 1 if the file on disk is not the one that was opened or the name is
 /// taken, 2 on any other failure, and 3 if a page moved but a link to it still has the old name.
@@ -166,6 +183,7 @@ pub fn on_write(how: i32, path: [u8], opened: [u8], text: [u8]) -> i32 {
                 KEEP_ASIDE => core.keep_aside(place(), page, new)?
                 MOVE => { if !core.move_page(place(), page, new)?.is_empty() { return 3 } }
                 NEW => core.create(place(), page, "# ${core.plain(core.name_of(page))}\n")?
+                FROM_SCRATCHPAD => core.create(place(), page, core.page_from(new, page))?
                 _ => return 2
             }
             0
@@ -271,6 +289,7 @@ fn refresh(mut s: State) needs { Web } {
     s.dark = Web.is_dark() == 1
     s.accent = Web.accent()
     s.opposite = Web.opposite() == 1
+    s.scratchpad = Web.scratchpad_shown() == 1
     s.size = Web.text_size()
     s.can_shrink = Web.can_resize(-1) == 1
     s.can_grow = Web.can_resize(1) == 1
@@ -361,6 +380,7 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                 // One line, so a long name ends in "…".
                 v.text_box("title", title_of(s), .Fill, .Fixed(20.0 * growth(s)), title)
                 v.spacer("push", .Fixed(8.0), .Fixed(1.0))
+                icon_button(mut v, tone, s.dark, "square.and.pencil", 16.0, if s.scratchpad { "Hide Scratchpad" } else { "Show Scratchpad" }, .Scratchpad, if s.scratchpad { .Set } else { .Ready })
                 icon_button(mut v, tone, s.dark, "magnifyingglass", 16.0, "Search", .Search, if s.at.starts_with(SEARCH) { .Set } else { .Ready })
                 icon_button(mut v, tone, s.dark, "textformat.size.smaller", 22.0, "Make Text Smaller", .Resize(-1), ready(s.can_shrink))
                 icon_button(mut v, tone, s.dark, "textformat.size.larger", 23.0, "Make Text Bigger", .Resize(1), ready(s.can_grow))
@@ -417,6 +437,7 @@ fn on(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) needs { Web, std.sys
             if Web.wants_menu() == 0 { Web.show(s.items[i].path) } else if s.items[i].path.starts_with("/Pages/") { Web.menu(s.items[i].path) }
         }
         .Search => Web.show(SEARCH)
+        .Scratchpad => Web.scratchpad()
         .Step(by) => Web.step(by)
         .Resize(by) => Web.resize(by)
         .SwitchTheme => Web.switch_theme()

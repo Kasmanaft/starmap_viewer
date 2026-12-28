@@ -200,6 +200,7 @@ pub fn move_page(p: Place, from: str, to: str) -> Vec<str> needs { std.sys.Fs, s
     if from == to { return [] }
     let pages: Vec<str> = [to.clone()]
     for f in library(p.root)? { if f.path == from { for page in f.used_by { pages.push(page.clone()) } } }
+    if std.sys.Fs.exists(scratchpad(p))? { pages.push(SCRATCHPAD.clone()) }
     std.sys.Fs.make_dir_all(folder_of(new))?
     if from.lower() == to.lower() {
         // Only capital letters change. For macOS, both names are the same file.
@@ -219,8 +220,9 @@ pub fn move_page(p: Place, from: str, to: str) -> Vec<str> needs { std.sys.Fs, s
 
 /// Updates the links in one page. An agent may change the page at the same time, so this tries again.
 fn relink(p: Place, was: str, page: str, moved: Move) -> bool needs { std.sys.Fs, std.sys.Clock, Swap } {
+    let .Some(file) = (try page_file(p, page)).ok() else { return false }
     for _ in 0..20 {
-        let .Some(text) = (try std.sys.Fs.read_text("${p.root}$page")).ok() else { return false }
+        let .Some(text) = (try std.sys.Fs.read_text(file)).ok() else { return false }
         let next = relinked(text, was, page, moved)
         let again = try { save(p, page, text, next)?; false } catch {
             ChangedOnDisk { .. } => true

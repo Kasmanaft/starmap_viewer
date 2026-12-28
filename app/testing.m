@@ -9,7 +9,7 @@
 //   menu Rename…    answer Jump gates|Technology (for the next question, or "cancel")
 //   menus View (one menu, or all)    speak (what VoiceOver finds around the page)    window (its size)
 //   opened 1000 (how long the first page took, and the limit, in milliseconds)
-//   size 700,500    focus (prints which window has the keys)
+//   size 700,500    focus (prints which window has the keys)    in scratchpad (or main, for the next steps)
 // Points are measured from the top left of the window. Anything else is a CSS selector in the page.
 // The app quits after the last step.
 //
@@ -203,6 +203,12 @@ static void Next(WKWebView *web, NSArray<NSString *> *steps, NSUInteger i) {
     NSArray<NSString *> *words = [rest componentsSeparatedByString:@" "];
     void (^on)(double) = ^(double s) { dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(s * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ Next(web, steps, i + 1); }); };
     if ([verb isEqualToString:@"wait"]) { on(rest.doubleValue); return; }
+    if ([verb isEqualToString:@"in"]) {
+        PageView *to = [rest isEqualToString:@"scratchpad"] ? g_page.pad : g_page.web;
+        if (!to) printf("there is no %s\n", rest.UTF8String);
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 5), dispatch_get_main_queue(), ^{ Next(to ?: web, steps, i + 1); });
+        return;
+    }
     if ([verb isEqualToString:@"js"]) {
         [web callAsyncJavaScript:[@"return JSON.stringify(await (" stringByAppendingFormat:@"%@)) ?? ''", rest] arguments:nil inFrame:nil inContentWorld:WKContentWorld.pageWorld completionHandler:^(id r, NSError *e) {
             printf("%s\n", r ? [r UTF8String] : [e.userInfo[@"WKJavaScriptExceptionMessage"] description].UTF8String);
@@ -276,7 +282,7 @@ static void Next(WKWebView *web, NSArray<NSString *> *steps, NSUInteger i) {
         for (NSMenuItem *i in NSApp.mainMenu.itemArray) if (!rest.length || [i.submenu.title isEqualToString:rest]) Menus(i.submenu, 0);
     }
     else if ([verb isEqualToString:@"window"]) printf("%s\n", NSStringFromSize(web.window.frame.size).UTF8String);
-    else if ([verb isEqualToString:@"focus"]) printf("focus: %s%s\n", NSApp.keyWindow == web.window ? "window" : web.window.attachedSheet ? "dialog" : NSApp.keyWindow ? "Quick Look" : "none", NSApp.active ? "" : ", app in the background");
+    else if ([verb isEqualToString:@"focus"]) printf("focus: %s%s\n", NSApp.keyWindow == g_page.web.window ? "window" : NSApp.keyWindow && NSApp.keyWindow == g_page.panel ? "scratchpad" : web.window.attachedSheet ? "dialog" : NSApp.keyWindow ? "Quick Look" : "none", NSApp.active ? "" : ", app in the background");
     else if (step.length) printf("unknown step: %s\n", step.UTF8String);
     on(step.length ? 0.25 : 0);
 }

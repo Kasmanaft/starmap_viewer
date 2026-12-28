@@ -1,0 +1,32 @@
+/// The scratchpad: one text for notes that aren't a page yet. It is beside the backups, not in the
+/// Starmap folder, so agents and the list of pages never see it.
+namespace core
+
+/// The page sees the text under this name, so its links are written as in a page beside Home. No
+/// real page can be called this, because `file_for` refuses names that begin with a dot.
+pub const SCRATCHPAD: str = "/Pages/.Scratchpad.md"
+
+/// The file with the text. It is made when something is saved for the first time.
+pub fn scratchpad(p: Place) -> str { "${folder_of(p.backups)}/Scratchpad.md" }
+
+/// The name of a page in the backups.
+fn backup_name(path: str) -> str { if path == SCRATCHPAD { "/Scratchpad.md" } else { path.clone() } }
+
+fn rewritten(text: str, page: str) -> str { relinked(text, SCRATCHPAD, page, Move { from: SCRATCHPAD, to: SCRATCHPAD }) }
+
+/// The text for another app. Its links count from the Starmap folder, where agents work.
+pub fn for_copy(text: str) -> str { rewritten(text, "/Scratchpad.md") }
+
+/// The text as the new page `page`, with its name as the title.
+pub fn page_from(text: str, page: str) -> str {
+    let body = rewritten(text, page)
+    if body.starts_with("# ") { return body }
+    let title = plain(name_of(page))
+    let lines = body.split("\n")
+    // The first line often is the name already.
+    let from: u64 = if lines[0] == title { 1 } else { 0 }
+    while from < lines.len() && lines[from] == "" { from = from + 1 }
+    let out = "# $title\n"
+    for i in from..lines.len() { out.push("\n${lines[i]}") }
+    out
+}

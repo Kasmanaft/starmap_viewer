@@ -11,7 +11,7 @@ Package {
     ffi: Ffi {
         symbols: ["web_*", "wiki_*"]
         macos: Link {
-            c_sources: ["web_view.m", "organize.m", "settings.m", "testing.m"]
+            c_sources: ["web_view.m", "organize.m", "scratchpad.m", "settings.m", "testing.m"]
             c_flags: ["-fobjc-arc"]
             frameworks: ["Cocoa", "CoreServices", "ImageIO", "Quartz", "UniformTypeIdentifiers", "WebKit"]
         }

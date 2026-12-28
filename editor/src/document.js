@@ -15,9 +15,10 @@ export async function read(path) {
   return reply.ok ? new TextDecoder('utf-8', { ignoreBOM: true }).decode(await reply.arrayBuffer()) : null
 }
 
-/** `edited` is called after every change, `gone` is called when the page no longer exists, and `reopen` when it has to be loaded again. */
-export async function openDocument(path, { exists, files, bringIn, edited, gone, reopen }) {
-  let opened = await read(path)
+/** `edited` is called after every change, `gone` is called when the page no longer exists, and `reopen` when it has to be loaded again.
+ * With `stays`, a missing file is made again. `name` is what the questions call the page. */
+export async function openDocument(path, { exists, files, bringIn, edited, gone, reopen, stays = false, name = 'This page' }) {
+  let opened = await read(path) ?? (stays ? '' : null)
   if (opened === null) return null
   const node = el('div', { class: 'page' }), bar = el('div', { class: 'bar', role: 'status' }), article = el('article')
   node.append(article)
@@ -56,10 +57,10 @@ export async function openDocument(path, { exists, files, bringIn, edited, gone,
   const unsaved = () => editor.markdown() !== opened
 
   const words = {
-    changed: ['This page was changed by another app', ['Keep Mine', keepMine], ['Use Theirs', useTheirs], ['Compare', compare]],
-    deleted: ['This page was deleted by another app', ['Keep Mine', keepMine], ['Close Page', useTheirs]],
-    failed: ['This page couldn’t be saved', ['Try Again', save]],
-    fixed: ['This page can only be read here'],
+    changed: [`${name} was changed by another app`, ['Keep Mine', keepMine], ['Use Theirs', useTheirs], ['Compare', compare]],
+    deleted: [`${name} was deleted by another app`, ['Keep Mine', keepMine], ['Close Page', useTheirs]],
+    failed: [`${name} couldn’t be saved`, ['Try Again', save]],
+    fixed: [`${name} can only be read here`],
   }
   function say(what) {
     if (what !== 'changed') showPage()
@@ -92,7 +93,10 @@ export async function openDocument(path, { exists, files, bringIn, edited, gone,
   /** Compares the file with what is shown. */
   async function check() {
     const disk = await read(path), text = editor.markdown()
-    if (disk === opened) {
+    if (disk === null && stays) {
+      const result = await write('create', path, text)
+      if (result === SAVED) { opened = text; say(null) } else if (result !== CHANGED) say('failed')
+    } else if (disk === opened) {
       if (trouble === 'changed' || trouble === 'deleted') { say(null); await store() }
     } else if (disk === text) { opened = disk; say(null) }
     else if (text !== opened) { say(disk === null ? 'deleted' : 'changed'); if (shownTheirs !== null) await showTheirs() }
