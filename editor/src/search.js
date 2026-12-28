@@ -36,7 +36,7 @@ export function searchPage(query, app) {
     }
     if (words.length && !hits.length) root.append(el('p', { class: 'nothing' }, 'No Results'))
     results?.node.remove()
-    results = choose(root, app)
+    results = choose(root, app, 'Results')
     node.append(root)
   }
   field.addEventListener('input', () => {

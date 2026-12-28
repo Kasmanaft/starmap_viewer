@@ -1,0 +1,8 @@
+wait 0.8
+js [wiki.here(), scrollY]
+window
+speak
+menu Hide Inspector
+menu Show Sidebar
+wait 0.5
+js scrollY > 0

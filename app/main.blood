@@ -23,6 +23,14 @@ extern service Web {
     fn resize(by: i32) = "web_resize"
     fn opposite() -> u32 = "web_opposite"
     fn switch_theme() = "web_switch_theme"
+    fn window(part: u32) -> f32 = "web_window"
+    fn last_page(mut into: [u8]) -> u64 = "web_last_page"
+    fn sidebar_hidden() -> u32 = "web_sidebar_hidden"
+    fn keep_sidebar(shown: u32) = "web_keep_sidebar"
+    fn inspector() -> u32 = "web_inspector"
+    fn toggle_inspector() = "web_toggle_inspector"
+    fn details(mut into: [u8]) -> u64 = "web_details"
+    fn detail(row: u32) = "web_detail"
 }
 
 priv const SIDEBAR_W: f32 = 220.0
@@ -32,7 +40,7 @@ priv const HOME: str = "/Pages/Home.md"
 priv const SEARCH: str = "/Search"
 
 @derive(Copy, Eq)
-enum Msg { Open(u64), Step(i32), Resize(i32), Search, SwitchTheme, ToggleSidebar, News }
+enum Msg { Open(u64), Step(i32), Resize(i32), Search, SwitchTheme, ToggleSidebar, Detail(u64), ToggleInspector, News }
 
 /// A row in the sidebar. A group's name has no path.
 struct Item {
@@ -41,8 +49,19 @@ struct Item {
     icon: str
 }
 
+/// A row in the inspector: the name of a group (level 0), a heading of the page, or a file.
+@derive(Eq)
+struct Detail {
+    level: i32
+    name: str
+    /// Empty for a heading.
+    path: str
+}
+
 struct State {
     items: Vec<Item>
+    details: Vec<Detail> = []
+    inspector: bool = false
     /// What the web view shows, such as `/Pages/Home.md` or `/Models`.
     at: str
     can_back: bool = false
@@ -212,6 +231,19 @@ fn sidebar(files: Vec<core.File>) -> Vec<Item> {
     items
 }
 
+/// Each line holds a level, a name and a path. See details.js.
+fn read_details(text: str) -> Vec<Detail> {
+    let rows: Vec<Detail> = []
+    for line in text.split("\n") {
+        let parts = line.split("\t")
+        if parts.len() == 3 { rows.push(Detail { level: (parts[0].byte(0) - '0').to_i32(), name: parts[1].clone(), path: parts[2].clone() }) }
+    }
+    rows
+}
+
+/// The symbol for a file, as in the sidebar.
+fn icon_of(path: str) -> str { if path.starts_with("/Models/") { "cube" } else if path.starts_with("/Plans/") { "map" } else { "doc.text" } }
+
 /// The page or the picture that is open, or the name of the list.
 fn title_of(s: State) -> str {
     for i in s.items { if i.path == s.at { return i.name.clone() } }
@@ -222,12 +254,17 @@ fn title_of(s: State) -> str {
 /// A picture, model or plan belongs to its list.
 fn is_open(i: Item, at: str) -> bool { i.path != "" && (i.path == at || at.starts_with("${i.path}/")) }
 
+/// A text that the web view writes into a buffer.
+fn ask(cap: u64, give: |mut [u8]| -> u64) -> str {
+    let room = std.buf.filled<u8>(cap, 0)
+    let into: [u8] = std.buf.slice_mut<u8>(mut room, 0, cap)
+    let n = give(mut into)
+    (try std.bytes.to_str(into[..n])).ok() ?? ""
+}
+
 /// Asks the web view and macOS for everything the window shows.
 fn refresh(mut s: State) needs { Web } {
-    let path = std.buf.filled<u8>(4096, 0)
-    let into: [u8] = std.buf.slice_mut<u8>(mut path, 0, 4096)
-    let n = Web.at(mut into)
-    let at = (try std.bytes.to_str(into[..n])).ok() ?? ""
+    let at = ask(4096, { mut into => Web.at(mut into) })
     if at != "" { s.at = move at }
     s.can_back = Web.can_step(-1) == 1
     s.can_forward = Web.can_step(1) == 1
@@ -237,6 +274,8 @@ fn refresh(mut s: State) needs { Web } {
     s.size = Web.text_size()
     s.can_shrink = Web.can_resize(-1) == 1
     s.can_grow = Web.can_resize(1) == 1
+    s.inspector = Web.inspector() == 1
+    if s.inspector { s.details = read_details(ask(65536, { mut into => Web.details(mut into) })) }
 }
 
 /// The sidebar and the title grow with the text, but only a little.
@@ -273,7 +312,8 @@ priv fn icon_button(mut v: ui.View<Msg>, paint: (bool, f32) -> ui.Color, dark: b
     v.row(symbol, ui.Box { w: .Fixed(30.0), h: .Fixed(28.0), align: .Center, justify: .Center, style }) { mut v =>
         if on {
             v.on_click(msg)
-            v.describe_click_label(label)
+            // What VoiceOver says.
+            v.describe(if mode == .Set { ui.SELECTED } else { 0 }, label)
         }
         v.system_symbol("icon", symbol, 24.0, size, 0, .Color { color: paint(dark, if on { 0.6 } else { 0.2 }) })
     }
@@ -299,9 +339,11 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                     for i in 0..s.items.len() {
                         if s.items[i].path == "" {
                             v.text("h$i", s.items[i].name, header)
+                            v.describe_heading()
                         } else {
                             v.row_ix(i, ui.Box { h: .Fixed(28.0 * growth(s)), align: .Center, gap: 6.0, style: if is_open(s.items[i], s.at) { chosen } else { plain } }) { mut v =>
                                 v.on_click(.Open(i))
+                                if is_open(s.items[i], s.at) { v.describe(ui.SELECTED, "") }
                                 v.system_symbol("icon", s.items[i].icon, 18.0 * growth(s), 13.0 * growth(s), 0, tint)
                                 v.text("name", s.items[i].name, text)
                             }
@@ -316,15 +358,52 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                 icon_button(mut v, tone, s.dark, "chevron.left", 15.0, "Back", .Step(-1), ready(s.can_back))
                 icon_button(mut v, tone, s.dark, "chevron.right", 15.0, "Forward", .Step(1), ready(s.can_forward))
                 v.spacer("gap", .Fixed(8.0), .Fixed(1.0))
-                v.text("title", title_of(s), title)
-                v.spacer("push", .Fill, .Fixed(1.0))
+                // One line, so a long name ends in "…".
+                v.text_box("title", title_of(s), .Fill, .Fixed(20.0 * growth(s)), title)
+                v.spacer("push", .Fixed(8.0), .Fixed(1.0))
                 icon_button(mut v, tone, s.dark, "magnifyingglass", 16.0, "Search", .Search, if s.at.starts_with(SEARCH) { .Set } else { .Ready })
                 icon_button(mut v, tone, s.dark, "textformat.size.smaller", 22.0, "Make Text Smaller", .Resize(-1), ready(s.can_shrink))
                 icon_button(mut v, tone, s.dark, "textformat.size.larger", 23.0, "Make Text Bigger", .Resize(1), ready(s.can_grow))
                 let theme = if s.opposite { "Use System Appearance" } else if s.dark { "Use Light Appearance" } else { "Use Dark Appearance" }
                 icon_button(mut v, tone, s.dark, "circle.lefthalf.filled", 16.0, theme, .SwitchTheme, if s.opposite { .Set } else { .Ready })
+                if !s.inspector { icon_button(mut v, tone, s.dark, "sidebar.trailing", 15.0, "Show Inspector", .ToggleInspector, .Ready) }
             }
             v.surface("page", PAGE_SLOT, .Fill, .Fill)
+        }
+        if s.inspector { inspector(s, mut v) }
+    }
+}
+
+/// The column on the right: what is in the page and what belongs to it.
+priv fn inspector(s: State, mut v: ui.View<Msg>) {
+    let edge = v.style(ui.Style { bg: .Some(tone(s.dark, 0.1)) })
+    let paper = v.style(ui.Style { bg: .Some(tone(s.dark, 0.0)) })
+    let text = v.style(ui.Style { font: ui.Font.sized(13.0 * growth(s), ui.FACE_REGULAR), color: .Some(tone(s.dark, 0.85)) })
+    let quiet = v.style(ui.Style { font: ui.Font.sized(13.0 * growth(s), ui.FACE_REGULAR), color: .Some(tone(s.dark, 0.5)), pad: ui.Insets.xy(8.0, 6.0) })
+    let header = v.style(ui.Style { font: ui.Font.sized(11.0 * growth(s), ui.FACE_SEMIBOLD), color: .Some(tone(s.dark, 0.5)), pad: ui.Insets { left: 8.0, top: 14.0, right: 8.0, bottom: 4.0 } })
+    let row = v.style(ui.Style { radius: 6.0, pad: ui.Insets.xy(8.0, 0.0), hover_bg: .Some(tone(s.dark, 0.05)), pressed_bg: .Some(tone(s.dark, 0.1)) })
+    let tint = ui.IconTint.Color { color: ui.Color.from_rgb(s.accent, 1.0) }
+    v.col("edge", ui.Box { w: .Fixed(1.0), h: .Fill, style: edge }) { mut _v => }
+    v.col("inspector", ui.Box { w: .Fixed(sidebar_width(s)), h: .Fill, style: paper }) { mut v =>
+        v.row("top", ui.Box { h: .Fixed(TOOLBAR_H), align: .Center, justify: .End, pad: ui.Insets.xy(14.0, 0.0) }) { mut v =>
+            icon_button(mut v, tone, s.dark, "sidebar.trailing", 15.0, "Hide Inspector", .ToggleInspector, .Ready)
+        }
+        v.scroll("details", ui.Box { h: .Fill, pad: ui.Insets { left: 10.0, top: 0.0, right: 10.0, bottom: 10.0 } }) { mut v =>
+            if s.details.is_empty() { v.text("none", "No Details", quiet) }
+            for i in 0..s.details.len() {
+                if s.details[i].level == 0 {
+                    v.text("g$i", s.details[i].name, header)
+                    v.describe_heading()
+                } else {
+                    v.row_ix(i, ui.Box { h: .Fixed(26.0 * growth(s)), align: .Center, gap: 6.0, style: row }) { mut v =>
+                        v.on_click(.Detail(i))
+                        if s.details[i].path == "" {
+                            if s.details[i].level > 1 { v.spacer("level", .Fixed((s.details[i].level - 1).to_f32() * 12.0 - 6.0), .Fixed(1.0)) }
+                        } else { v.system_symbol("icon", icon_of(s.details[i].path), 18.0 * growth(s), 13.0 * growth(s), 0, tint) }
+                        v.text_box("name", s.details[i].name, .Fill, .Fixed(18.0 * growth(s)), text)
+                    }
+                }
+            }
         }
     }
 }
@@ -341,10 +420,12 @@ fn on(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) needs { Web, std.sys
         .Step(by) => Web.step(by)
         .Resize(by) => Web.resize(by)
         .SwitchTheme => Web.switch_theme()
-        .ToggleSidebar => { s.sidebar = !s.sidebar }
+        .ToggleSidebar => toggle_sidebar(mut s)
+        .ToggleInspector => Web.toggle_inspector()
+        .Detail(i) => { if Web.wants_menu() == 0 { Web.detail(i.to_u32()) } else if s.details[i].path != "" { Web.menu(s.details[i].path) } }
         .News => {
             let news = Web.news(if s.sidebar { 1 } else { 0 })
-            if news & SIDEBAR_PRESSED != 0 { s.sidebar = !s.sidebar }
+            if news & SIDEBAR_PRESSED != 0 { toggle_sidebar(mut s) }
             // While a file is being written it can be unreadable for a moment. Then the old list stays.
             if news & FOLDER_CHANGED != 0 { if (try core.library(root())).ok() is .Some(files) { s.items = sidebar(files) } }
             refresh(mut s)
@@ -353,13 +434,30 @@ fn on(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) needs { Web, std.sys
     s.settle = true
 }
 
+fn toggle_sidebar(mut s: State) needs { Web } {
+    s.sidebar = !s.sidebar
+    Web.keep_sidebar(if s.sidebar { 1 } else { 0 })
+}
+
+/// The window opens as it was the last time.
+fn window_kind(s: State) -> ui.app.WindowKind needs { Web } {
+    let known = Web.window(2) > 0.0
+    .Standard {
+        initial_size: if known { ui.app.Size { w: Web.window(2), h: Web.window(3) } } else { ui.app.Size { w: 1080.0, h: 760.0 } }
+        initial_origin: if known { .Some(ui.app.Point { x: Web.window(0), y: Web.window(1) }) } else { .None }
+        min: .Some(ui.app.Size { w: if s.inspector { 860.0 } else { 640.0 }, h: 400.0 })
+        toolbar: .Unified { sidebar_w: if s.sidebar { sidebar_width(s) } else { 0.0 } }
+    }
+}
+
 pub fn main() -> u8 {
     provide { std.sys.Host, ui.WindowHost, Web } {
         let files = try { core.library(root())? } catch { std.sys.IoError { path, .. } => {
             std.sys.Stdio.eprintln("cannot read $path")
             return 1
         } }
-        let s = State { items: sidebar(files), at: HOME, dark: Web.is_dark() == 1, accent: Web.accent() }
+        let last = ask(4096, { mut into => Web.last_page(mut into) })
+        let s = State { items: sidebar(files), at: if last == "" { HOME } else { last }, sidebar: Web.sidebar_hidden() == 0, dark: Web.is_dark() == 1, accent: Web.accent() }
         let r = ui.app.Runner.open<ui.app.Main, Msg>()
         defer r.close()
         let news: i32 = -1
@@ -367,11 +465,7 @@ pub fn main() -> u8 {
             mut s,
             { s, mut sh =>
                 sh.window_with(ui.app.MAIN, "Starmap Wiki", ui.app.WindowSpec {
-                    kind: .Standard {
-                        initial_size: ui.app.Size { w: 1080.0, h: 760.0 }
-                        min: .Some(ui.app.Size { w: 640.0, h: 400.0 })
-                        toolbar: .Unified { sidebar_w: if s.sidebar { sidebar_width(s) } else { 0.0 } }
-                    }
+                    kind: window_kind(s)
                     theme: if s.dark { .Dark } else { .Light }
                 })
                 if news >= 0 { sh.fd(news, .News) }

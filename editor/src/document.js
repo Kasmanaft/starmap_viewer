@@ -15,8 +15,8 @@ export async function read(path) {
   return reply.ok ? new TextDecoder('utf-8', { ignoreBOM: true }).decode(await reply.arrayBuffer()) : null
 }
 
-/** `gone` is called when the page no longer exists, and `reopen` when it has to be loaded again. */
-export async function openDocument(path, { exists, files, bringIn, gone, reopen }) {
+/** `edited` is called after every change, `gone` is called when the page no longer exists, and `reopen` when it has to be loaded again. */
+export async function openDocument(path, { exists, files, bringIn, edited, gone, reopen }) {
   let opened = await read(path)
   if (opened === null) return null
   const node = el('div', { class: 'page' }), bar = el('div', { class: 'bar', role: 'status' }), article = el('article')
@@ -31,11 +31,27 @@ export async function openDocument(path, { exists, files, bringIn, gone, reopen 
     files,
     bringIn,
     onEdit() {
+      edited()
       since ||= Date.now()
       clearTimeout(timer)
       timer = setTimeout(save, Date.now() - since > LONGEST ? 0 : PAUSE)
     },
   })
+  // The Markdown as it would be saved now. It can only be read, because everything can be edited in the page.
+  const source = {
+    on: false,
+    async toggle() {
+      source.on = !source.on
+      showPage()
+      source.draw()
+      if (!source.on) editor.view.focus({ preventScroll: true })
+      scrollTo(0, 0)
+    },
+    draw() {
+      node.querySelector('.markdown')?.remove()
+      if (source.on) node.append(el('pre', { class: 'markdown' }, editor.markdown()))
+    },
+  }
   function save() { return inTurn(store) }
   const unsaved = () => editor.markdown() !== opened
 
@@ -91,6 +107,7 @@ export async function openDocument(path, { exists, files, bringIn, gone, reopen 
     try { editor.update(disk) } catch (e) { console.warn(e); opened = editor.markdown(); reopen(); return }
     opened = disk
     say(null)
+    source.draw()
     if (top?.isConnected && scrollY > 0) scrollBy(0, top.getBoundingClientRect().top - was)
   }
 
@@ -127,7 +144,7 @@ export async function openDocument(path, { exists, files, bringIn, gone, reopen 
   function showPage() {
     shownTheirs?.remove()
     shownTheirs = null
-    article.hidden = false
+    article.hidden = source.on
     const b = bar.querySelector('button:nth-of-type(3)')
     if (b) b.textContent = 'Compare'
   }
@@ -146,6 +163,7 @@ export async function openDocument(path, { exists, files, bringIn, gone, reopen 
     keepMine,
     useTheirs,
     unsaved,
+    source,
     get trouble() { return trouble },
     refresh: editor.refresh,
     lock: editor.lock,

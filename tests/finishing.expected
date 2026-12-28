@@ -1,0 +1,341 @@
+Group 
+  Group 
+    Group 
+      Button Hide Sidebar
+    ScrollArea 
+      Button Home (chosen)
+        StaticText Home
+      StaticText Ships
+      Button Constructor ship
+        StaticText Constructor ship
+      Button Pole cargo ship
+        StaticText Pole cargo ship
+      Button Two-crew lander
+        StaticText Two-crew lander
+      StaticText Technology
+      Button Antigravity plate
+        StaticText Antigravity plate
+      Button Containers
+        StaticText Containers
+      Button Featherdrive
+        StaticText Featherdrive
+      Button Star gates
+        StaticText Star gates
+      StaticText Library
+      Button Rendered
+        StaticText Rendered
+      Button Reference
+        StaticText Reference
+      Button Models
+        StaticText Models
+      Button Plans
+        StaticText Plans
+  Group 
+    Group 
+      Group 
+      Group 
+      StaticText Home
+      Button Search
+      Button Make Text Smaller
+      Button Make Text Bigger
+      Button Use the Other Appearance
+      Button Show Inspector
+    Group 
+
+Group 
+  Group 
+    Group 
+      Button Hide Sidebar
+    ScrollArea 
+      Button Home
+        StaticText Home
+      StaticText Ships
+      Button Constructor ship
+        StaticText Constructor ship
+      Button Pole cargo ship (chosen)
+        StaticText Pole cargo ship
+      Button Two-crew lander
+        StaticText Two-crew lander
+      StaticText Technology
+      Button Antigravity plate
+        StaticText Antigravity plate
+      Button Containers
+        StaticText Containers
+      Button Featherdrive
+        StaticText Featherdrive
+      Button Star gates
+        StaticText Star gates
+      StaticText Library
+      Button Rendered
+        StaticText Rendered
+      Button Reference
+        StaticText Reference
+      Button Models
+        StaticText Models
+      Button Plans
+        StaticText Plans
+  Group 
+    Group 
+      Button Back
+      Group 
+      StaticText Pole cargo ship
+      Button Search
+      Button Make Text Smaller
+      Button Make Text Bigger
+      Button Use the Other Appearance
+    Group 
+  Group 
+  Group 
+    Group 
+      Button Hide Inspector
+    ScrollArea 
+      StaticText Outline
+      Button Decided
+        StaticText Decided
+      Button Key figures
+        StaticText Key figures
+      Button The shuttle
+        StaticText The shuttle
+      Button Rooms, from nose to tail
+        StaticText Rooms, from nose to tail
+      Button The whole ship in 3D
+        StaticText The whole ship in 3D
+      Button The extra-large ship
+        StaticText The extra-large ship
+      Button Proposed
+        StaticText Proposed
+      Button Working rules (proposed, can be changed)
+        StaticText Working rules (proposed, can be changed)
+      Button Containers on the pole
+        StaticText Containers on the pole
+      Button How the shuttle takes a container
+        StaticText How the shuttle takes a container
+      Button Balance
+        StaticText Balance
+      Button While the shuttle is away
+        StaticText While the shuttle is away
+      Button Why the design works
+        StaticText Why the design works
+      Button Still open
+        StaticText Still open
+      Button Related pages
+        StaticText Related pages
+      StaticText Linked From
+      Button Home
+        StaticText Home
+      Button Constructor ship
+        StaticText Constructor ship
+      Button Two-crew lander
+        StaticText Two-crew lander
+      Button Antigravity plate
+        StaticText Antigravity plate
+      Button Containers
+        StaticText Containers
+      Button Featherdrive
+        StaticText Featherdrive
+      Button Star gates
+        StaticText Star gates
+      StaticText Models
+      Button cargo-ship-and-star-gate
+        StaticText cargo-ship-and-star-gate
+      Button xl-cargo-ship
+        StaticText xl-cargo-ship
+      Button cargo-shuttle
+        StaticText cargo-shuttle
+      StaticText Plans
+      Button pole-cargo-ship-plans
+        StaticText pole-cargo-ship-plans
+"The whole ship in 3D"
+"/Pages/Home.md"
+menu: Open, Quick Look, , Set Preview Picture…, , Show in Finder, Copy Markdown Link
+"/Pages/Ships/Two-crew lander.md"
+"/Pages/Ships/Constructor ship.md"
+Group 
+  Group 
+    Group 
+      Button Hide Sidebar
+    ScrollArea 
+      Button Home
+        StaticText Home
+      StaticText Ships
+      Button Constructor ship (chosen)
+        StaticText Constructor ship
+      Button Pole cargo ship
+        StaticText Pole cargo ship
+      Button Two-crew lander
+        StaticText Two-crew lander
+      StaticText Technology
+      Button Antigravity plate
+        StaticText Antigravity plate
+      Button Containers
+        StaticText Containers
+      Button Featherdrive
+        StaticText Featherdrive
+      Button Star gates
+        StaticText Star gates
+      StaticText Library
+      Button Rendered
+        StaticText Rendered
+      Button Reference
+        StaticText Reference
+      Button Models
+        StaticText Models
+      Button Plans
+        StaticText Plans
+  Group 
+    Group 
+      Button Back
+      Group 
+      StaticText Constructor ship
+      Button Search
+      Button Make Text Smaller
+      Button Make Text Bigger
+      Button Use the Other Appearance
+    Group 
+  Group 
+  Group 
+    Group 
+      Button Hide Inspector
+    ScrollArea 
+      StaticText Outline
+      Button A new partstars without a gate.
+        StaticText A new partstars without a gate.
+      Button Decided
+        StaticText Decided
+      Button Timeline
+        StaticText Timeline
+      Button Key figures
+        StaticText Key figures
+      Button Parts, from front to back (proposed)
+        StaticText Parts, from front to back (proposed)
+      Button A journey, step by step (proposed)
+        StaticText A journey, step by step (proposed)
+      Button The next star
+        StaticText The next star
+      Button Story notes
+        StaticText Story notes
+      Button Still open
+        StaticText Still open
+      Button Related pages
+        StaticText Related pages
+      StaticText Linked From
+      Button Home
+        StaticText Home
+      Button Featherdrive
+        StaticText Featherdrive
+      Button Star gates
+        StaticText Star gates
+      StaticText Models
+      Button constructor-ship
+        StaticText constructor-ship
+      StaticText Plans
+      Button constructor-ship-plans
+        StaticText constructor-ship-plans
+["# Constructor ship\n\nThe ship that flies slower than light to",true]
+["1 of 1","nothing"]
+"# Constructor ship"
+[false,false,true]
+
+menu: Open, Quick Look, Edit Caption…, , Show in Finder, Copy Markdown Link
+question: Caption
+"A better caption: 50/50"
+3c3
+< The ship that flies slower than light to a new star and builds a star gate there. It is the only kind of ship that travels between stars without a gate.
+---
+> The ship that flies slower than light to a new star and builds a star gate there. It is the only kind of ship that travels betweenSeen.
+4a5,6
+> ## A new partstars without a gate.
+> 
+8c10
+< ![Approved picture: coasting between the stars](../../Pictures/Constructor%20ship/constructor-ship-coasting-approved.png)
+---
+> ![A better caption: 50/50](../../Pictures/Constructor%20ship/constructor-ship-coasting-approved.png)
+
+3c3
+< Reference for all Starmap ships. This is imaginary technology: the rules are here to keep ship designs consistent, not to explain the physics.
+---
+> Reference for all Starmap ships. This is imaginary technology: the rules are here to keep ship designs consistent, not to e
+4a5,8
+> ---
+> 
+> Below the line. xplain the physics.
+> 
+3c3
+< Reference for all Starmap ships. This is imaginary technology: the rules are here to keep ship designs consistent, not to explain the physics.
+---
+> Reference for all Starmap ships. This is imaginary technology: the rules are here to keep ship designs consistent, not to e
+4a5,12
+> ---
+> 
+> Below the line. xplain the physics.
+> 
+> ---
+> 
+> And another.
+> 
+"“Antigravity plate” doesn’t existCreate Page"
+Hide Sidebar ⌃⌘S
+Hide Inspector ⌥⌘I
+Show Markdown Source ⌥⌘U
+Make Text Bigger ⌘+
+Make Text Smaller ⌘-
+(Make Text Normal Size) ⌘0
+Use the Other Appearance 
+Enter Full Screen F
+
+["listbox","Models","/Models/cargo-shuttle.blend"]
+Group 
+  Group 
+    Group 
+      Button Hide Sidebar
+    ScrollArea 
+      Button Home
+        StaticText Home
+      StaticText Ships
+      Button Constructor ship
+        StaticText Constructor ship
+      Button Pole cargo ship
+        StaticText Pole cargo ship
+      Button Two-crew lander
+        StaticText Two-crew lander
+      StaticText Technology
+      Button Containers
+        StaticText Containers
+      Button Featherdrive
+        StaticText Featherdrive
+      Button Star gates
+        StaticText Star gates
+      StaticText Library
+      Button Rendered
+        StaticText Rendered
+      Button Reference
+        StaticText Reference
+      Button Models (chosen)
+        StaticText Models
+      Button Plans
+        StaticText Plans
+  Group 
+    Group 
+      Button Back
+      Group 
+      StaticText Models
+      Button Search
+      Button Make Text Smaller
+      Button Make Text Bigger
+      Button Use the Other Appearance
+    Group 
+  Group 
+  Group 
+    Group 
+      Button Hide Inspector
+    ScrollArea 
+      StaticText Linked From
+      Button Home
+        StaticText Home
+      Button Pole cargo ship
+        StaticText Pole cargo ship
+["combobox","Home"]
+
+"scrolled"
+"scrolled"
+[900]

@@ -15,11 +15,15 @@ export function matches(files, query, most = 8) {
 }
 
 /** A list from which one entry is chosen with the arrow keys and Return, or with a click. */
-export function picker(choose) {
-  const node = el('div', { class: 'picks', role: 'listbox' })
+export function picker(choose, field) {
+  const node = el('div', { class: 'picks', role: 'listbox', id: 'picks', 'aria-label': 'Names' })
+  if (field) for (const [k, v] of Object.entries({ role: 'combobox', 'aria-expanded': 'true', 'aria-autocomplete': 'list', 'aria-controls': 'picks' })) field.setAttribute(k, v)
   let entries = [], at = 0
   const mark = i => {
     at = i
+    // The typing stays in its field, so the field tells VoiceOver which entry is chosen.
+    const chosen = node.children[at]
+    if (field && chosen) field.setAttribute('aria-activedescendant', chosen.id)
     ;[...node.children].forEach((c, n) => c.setAttribute('aria-selected', String(n === at)))
     node.children[at]?.scrollIntoView({ block: 'nearest' })
   }
@@ -31,7 +35,7 @@ export function picker(choose) {
     get empty() { return !entries.length },
     show(list) {
       entries = list
-      node.replaceChildren(...list.map(e => el('div', { class: 'pick', role: 'option' }, el('span', {}, e.label), el('span', { class: 'where' }, e.where ?? ''))))
+      node.replaceChildren(...list.map((e, i) => el('div', { class: 'pick', role: 'option', id: `pick${i}` }, el('span', {}, e.label), el('span', { class: 'where' }, e.where ?? ''))))
       mark(0)
     },
     key(name) {
@@ -49,7 +53,7 @@ export function quickOpen(files, open) {
   document.querySelector('.quick')?.remove()
   const field = el('input', { type: 'text', placeholder: 'Quick Open', 'aria-label': 'Quick Open', spellcheck: 'false' })
   const before = document.activeElement
-  const list = picker(e => { close(); open(e.path) })
+  const list = picker(e => { close(); open(e.path) }, field)
   const node = el('div', { class: 'quick', role: 'dialog', 'aria-label': 'Quick Open' }, field, list.node)
   const close = () => { node.remove(); removeEventListener('mousedown', outside, true); before?.focus?.({ preventScroll: true }) }
   const outside = e => { if (!node.contains(e.target)) close() }

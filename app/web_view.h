@@ -20,10 +20,15 @@ typedef void (^Reply)(id, NSString *);
 @property (copy) NSArray<NSString *> *groups;
 @property uint64_t nextTask;
 @property int wake, wakeRead;
-@property BOOL sidebar, sidebarPressed, folderChanged, inTable, canStyle, menuWanted;
+@property BOOL sidebar, sidebarPressed, folderChanged, inTable, canStyle, menuWanted, source, pictureChosen, picturePointed;
+/// The rows of the inspector, as web_details gives them to Blood.
+@property (copy) NSString *details;
+/// The language for spelling, such as "en_CA".
+@property (copy) NSString *language;
 - (NSDictionary<NSString *, NSString *> *)file;
 - (NSString *)place;
 - (void)run:(NSString *)js with:(NSString *)path;
+- (void)tell;
 - (void)addTableCommands:(NSMenu *)menu;
 - (void)addFormat:(NSArray *)i to:(NSMenu *)menu;
 @end
@@ -43,6 +48,24 @@ typedef void (^Reply)(id, NSString *);
 - (void)trashPage:(id)s;
 - (void)setPreview:(id)s;
 @end
+
+/// Everything the app remembers, in settings.m.
+@interface Page (Settings)
+- (void)restore;
+- (void)keepPlace:(NSString *)path scrolled:(double)y;
+- (NSString *)lastPage;
+- (double)lastScroll;
+- (void)toggleInspector:(id)s;
+- (void)chooseLanguage:(NSMenuItem *)s;
+- (void)addSpellingMenusTo:(NSMenu *)edit;
+@end
+// Also called from Blood.
+uint32_t web_opposite(void);
+uint32_t web_is_dark(void);
+void web_switch_theme(void);
+uint32_t web_can_resize(int32_t by);
+void web_resize(int32_t by);
+uint32_t web_inspector(void);
 
 extern Page *g_page;
 /// The file on disk for a path such as "/Models/scout-ship.blend", or nil if Blood refuses it.

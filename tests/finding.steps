@@ -61,7 +61,7 @@ wait 0.3
 js [innerWidth === w]
 key = cmd
 js window.dark = matchMedia('(prefers-color-scheme: dark)').matches, 'measured'
-click 1056,26
+click 1024,26
 wait 0.4
 js matchMedia('(prefers-color-scheme: dark)').matches !== dark
 sh defaults read $STARMAP_SETTINGS | grep -c Appearance; defaults read $STARMAP_SETTINGS | grep TextSize

@@ -1,0 +1,61 @@
+["/Pages/Technology/Star gates.md",930]
+{1000, 700}
+Group 
+  Group 
+    Group 
+      Button Show Sidebar
+      Group 
+      Group 
+      StaticText Star gates
+      Button Search
+      Button Make Text Smaller
+      Button Make Text Bigger
+      Button Use the Other Appearance
+    Group 
+  Group 
+  Group 
+    Group 
+      Button Hide Inspector
+    ScrollArea 
+      StaticText Outline
+      Button In short
+        StaticText In short
+      Button Decided
+        StaticText Decided
+      Button Working rules (proposed, can be changed)
+        StaticText Working rules (proposed, can be changed)
+      Button Size
+        StaticText Size
+      Button Open or closed
+        StaticText Open or closed
+      Button Lights
+        StaticText Lights
+      Button Connections
+        StaticText Connections
+      Button Passing through
+        StaticText Passing through
+      Button Power
+        StaticText Power
+      Button Gate station
+        StaticText Gate station
+      Button Safety
+        StaticText Safety
+      Button How a gate is built
+        StaticText How a gate is built
+      Button Related pages
+        StaticText Related pages
+      StaticText Linked From
+      Button Home
+        StaticText Home
+      Button Constructor ship
+        StaticText Constructor ship
+      Button Pole cargo ship
+        StaticText Pole cargo ship
+      Button Two-crew lander
+        StaticText Two-crew lander
+      Button Featherdrive
+        StaticText Featherdrive
+      StaticText Models
+      Button cargo-ship-and-star-gate
+        StaticText cargo-ship-and-star-gate
+true

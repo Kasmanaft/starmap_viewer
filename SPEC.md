@@ -1,6 +1,6 @@
 # Starmap Wiki: initial specification
 
-Version 0.3, 27 December 2026. "Starmap Wiki" is a working title. Changes since 0.1: the app is written in Blood instead of Swift, with Blood's own interface library (section 6), and milestones 0 to 3 have results (section 8). Leo asked for two controls in the toolbar: text size, and light or dark (section 5).
+Version 0.4, 27 December 2026. "Starmap Wiki" is a working title. Changes since 0.1: the app is written in Blood instead of Swift, with Blood's own interface library (section 6), and milestones 0 to 4 have results (section 8). Leo asked for two controls in the toolbar: text size, and light or dark (section 5).
 
 ## 1. What we are building
 
@@ -97,7 +97,8 @@ There are **no Markdown pages yet**. The seven documents currently live in Leo's
 - Drag a picture from the app or Finder into a page. A picture from outside the Starmap folder is copied into `Reference` first.
 - Renaming or moving a page updates every link to it.
 - "Linked from" lists the pages that link to this one.
-- "Show Markdown Source" in the View menu, for the rare time it is needed.
+- "Show Markdown Source" in the View menu, for the rare time it is needed. The source can be read and copied, but not edited.
+- "Edit Caption…" changes the text below a picture. It is in the Format menu and in the menu of a right click.
 
 ### Pictures
 
@@ -187,7 +188,7 @@ Blood draws the sidebar and the toolbar itself, so they are not Apple's own cont
 - An optional inspector on the right, **closed by default**: page outline, "Linked from", and the models and plans used on the page.
 - The toolbar holds only back, forward, title, search, text size, light or dark, and the inspector button. Everything else lives in the menus.
 - Text size has seven steps, from 85 % to 200 %. It also makes the sidebar a little larger. The page stays at the same place while its size changes.
-- Remember the window size, last page and scroll position.
+- Remember the window size and place, last page, scroll position, and whether the sidebar and the inspector are open.
 
 ### Page
 
@@ -215,7 +216,9 @@ Blood draws the sidebar and the toolbar itself, so they are not Apple's own cont
 | ⌘+ / ⌘− / ⌘0 | Larger, smaller or normal text |
 | ⌘[ / ⌘] | Back / forward |
 | ⌘K | Add link |
-| ⌥⌘I | Show or hide the inspector |
+| ⌃⌘S / ⌥⌘I | Show or hide the sidebar / the inspector |
+| ⌥⌘↓ / ⌥⌘↑ | Next / previous in the sidebar |
+| ⌥⌘U | Show or hide the Markdown source |
 | Space | Quick Look for a selected picture, model or plan |
 
 Every action is also in the menu bar. Support VoiceOver labels, full keyboard navigation and Reduce Motion.
@@ -225,7 +228,7 @@ Every action is also in the menu bar. Support VoiceOver labels, full keyboard na
 | Part | Choice | Reason |
 |---|---|---|
 | App | **Blood** 0.0.25, with its `ui` library for the window, sidebar and toolbar | Leo wants to use it |
-| Mac features | One small Objective-C file | Blood's library has no web view, Quick Look or custom menus |
+| Mac features | A few small Objective-C files | Blood's library has no web view, Quick Look or custom menus |
 | Editor | A ProseMirror-based editor in a `WKWebView`, bundled with the app | Good WYSIWYG tables and lists are very hard to build natively |
 | Editor library | **Milkdown** | Won the test in milestone 0 |
 | Files | Blood's `std.sys.Fs`, and its `watch` library for changes made outside the app | No database |
@@ -263,7 +266,7 @@ Start with Pages/Home.md. Each ship and technology has one page in Pages/.
 
 ## 8. Milestones
 
-**Work on a copy of the Starmap folder** until milestone 2 passes. Never develop against the originals.
+**Work on a copy of the Starmap folder.** Never develop against the originals. Only the installed app opens the real folder.
 
 ### 0. Prove the risky parts
 
@@ -347,6 +350,27 @@ Create, rename, move, Trash, link updates, `[[` shortcut, dragging pictures, pre
 Proofreading settings, inspector, keyboard, VoiceOver, app icon, and installing to Applications.
 
 **Pass:** opens to the last page in under a second and stays smooth with 100 pages and 500 pictures.
+
+**Results, 27 December 2026: passed. Leo says it feels right.** The app is installed in Applications and opens the real folder.
+
+| With 100 pages and 500 pictures | Measured |
+|---|---|
+| From the start to the last page, scrolled to its old place | 0.7 to 0.8 s |
+| Another page | 0.2 s |
+| The grid of all pictures | 0.1 s |
+| Pictures in view after a jump far down the grid | 0.8 to 0.9 s |
+| Search | 0.15 s |
+| A frame while scrolling the grid, 95 of 100 | 18 ms |
+
+- The inspector shows the outline, "Linked From", and the models and plans used on the page. In a list, it shows where the selected file is used. A click opens the file or scrolls to the heading. The window can't get narrower than 860 points while it is open.
+- Spelling and Grammar in the Edit menu has the Mac's own commands. Its Language menu offers Canadian, British and U.S. English, the other languages of this Mac, and Automatic by Language. The first word typed after a start takes about 0.1 s longer, because the Mac starts its spelling checker then.
+- As in other Mac apps, text is checked where it is edited. Check Document Now goes through the rest.
+- After `---` or Divider, the cursor is on a new line below the divider.
+- VoiceOver finds a name for every button, and hears which entry in the sidebar is open. A test reads these names. Nobody has listened to a whole page with VoiceOver yet.
+- Nothing in the app moves on its own, so Reduce Motion needs no changes.
+- The icon is drawn by `app/icon.swift`.
+- Moving to the real folder only added files: the 8 pages, `Reference`, the 7 model previews, the 9 approved pictures, `AGENTS.md` and `CLAUDE.md`. The 42 files that were there before are unchanged, and all 76 links work.
+- macOS asks once whether the app may use the Documents folder. It can ask again after a new build, because the app is only signed for this Mac.
 
 ## 9. Bringing in the content
 

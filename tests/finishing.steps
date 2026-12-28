@@ -1,0 +1,89 @@
+speak
+key i cmd+alt
+wait 0.4
+js wiki.go('/Pages/Ships/Pole cargo ship.md')
+wait 0.7
+speak
+click 940,193
+wait 0.4
+js [...document.querySelectorAll('h2, h3')].find(h => h.getBoundingClientRect().top >= 0).textContent
+click 950,517
+wait 0.7
+js wiki.here()
+right 950,193
+key [ cmd
+wait 0.6
+key down cmd+alt
+wait 0.6
+js wiki.here()
+key up cmd+alt
+wait 0.6
+key up cmd+alt
+wait 0.6
+js wiki.here()
+click article p
+type Seen. 
+key return
+type ## A new part
+wait 0.6
+speak
+key u cmd+alt
+wait 0.2
+js [document.querySelector('.markdown').textContent.slice(0, 60), document.querySelector('article').hidden]
+key f cmd
+type Seen
+wait 0.3
+js [document.querySelector('.find .where').textContent, wiki.format('h1') ?? 'nothing']
+key escape
+js document.querySelector('.markdown').textContent.split('\n')[0]
+key u cmd+alt
+wait 0.2
+js [!!document.querySelector('.markdown'), document.querySelector('article').hidden, document.querySelector('.ProseMirror').contains(document.activeElement)]
+js wiki.go('/Pages/Ships/Constructor ship.md')
+wait 0.7
+right .picture img
+answer A better caption: 50/50
+menu Edit Caption…
+wait 1.4
+js document.querySelector('.caption').textContent
+sh diff "$ORIGINAL/Pages/Ships/Constructor ship.md" "$STARMAP_ROOT/Pages/Ships/Constructor ship.md"
+js wiki.go('/Pages/Technology/Antigravity plate.md')
+wait 0.7
+click article p
+key return
+key -
+key -
+key -
+type Below the line. 
+wait 1.3
+sh diff "$ORIGINAL/Pages/Technology/Antigravity plate.md" "$STARMAP_ROOT/Pages/Technology/Antigravity plate.md"
+menu Divider
+type And another. 
+wait 1.3
+sh diff "$ORIGINAL/Pages/Technology/Antigravity plate.md" "$STARMAP_ROOT/Pages/Technology/Antigravity plate.md"
+sh rm "$STARMAP_ROOT/Pages/Technology/Antigravity plate.md"
+wait 0.6
+js document.querySelector('main').textContent
+menus View
+menu British English
+js wiki.go('/Models')
+wait 0.7
+key down
+key down
+wait 0.2
+js [document.activeElement.getAttribute('role'), document.activeElement.getAttribute('aria-label'), document.getElementById(document.activeElement.getAttribute('aria-activedescendant')).dataset.path]
+speak
+key o cmd
+wait 0.2
+js [document.activeElement.getAttribute('role'), document.getElementById(document.activeElement.getAttribute('aria-activedescendant')).textContent]
+key escape
+js wiki.go('/Pages/Technology/Star gates.md')
+wait 0.6
+js scrollTo(0, 900) ?? 'scrolled'
+size 1000,700
+wait 0.8
+js scrollTo(0, 900) ?? 'scrolled'
+wait 0.6
+js [scrollY]
+menu Hide Sidebar
+wait 0.5

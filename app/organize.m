@@ -38,7 +38,7 @@ static BOOL GoodName(NSString *s) {
 @implementation Page (Organize)
 
 /// A standard Mac dialog. "name" adds a field for a name, and "groups" a menu with the groups. The
-/// answer is null after Cancel.
+/// answer is null after Cancel. With "free", the text can be anything, also nothing.
 - (void)ask:(NSDictionary *)q reply:(Reply)reply {
     NSArray<NSString *> *groups = q[@"groups"];
     if (Testing()) {
@@ -86,8 +86,9 @@ static BOOL GoodName(NSString *s) {
         name.target = ok;
         name.action = @selector(performClick:);
         ((NSTextFieldCell *)name.cell).sendsActionOnEndEditing = NO;
-        ok.enabled = GoodName(name.stringValue);
-        watch = [NSNotificationCenter.defaultCenter addObserverForName:NSControlTextDidChangeNotification object:name queue:nil usingBlock:^(NSNotification *n) { ok.enabled = GoodName(name.stringValue); }];
+        BOOL (^good)(void) = ^BOOL { return [q[@"free"] boolValue] || GoodName(name.stringValue); };
+        ok.enabled = good();
+        watch = [NSNotificationCenter.defaultCenter addObserverForName:NSControlTextDidChangeNotification object:name queue:nil usingBlock:^(NSNotification *n) { ok.enabled = good(); }];
     }
     [alert beginSheetModalForWindow:self.web.window completionHandler:^(NSModalResponse r) {
         if (watch) [NSNotificationCenter.defaultCenter removeObserver:watch];
@@ -214,6 +215,7 @@ static BOOL GoodName(NSString *s) {
     void (^add)(NSString *, SEL) = ^(NSString *title, SEL action) { [menu addItemWithTitle:title action:action keyEquivalent:@""].target = self; };
     add(@"Open", @selector(openFile:));
     if (!page) add(@"Quick Look", @selector(quickLook:));
+    if (self.picturePointed) add(@"Edit Caption…", @selector(editCaption:));
     [menu addItem:NSMenuItem.separatorItem];
     if ([self canOrganize:@selector(renamePage:)]) {
         add(@"Rename…", @selector(renamePage:));

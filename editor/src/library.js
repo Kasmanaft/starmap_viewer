@@ -8,7 +8,7 @@ export function el(tag, attrs = {}, ...kids) {
   return e
 }
 
-export const thumb = file => el('img', { src: `/thumb${encode(file.path)}?${file.changed}`, alt: '', loading: 'lazy', draggable: 'false' })
+export const thumb = file => el('img', { src: `/thumb${encode(file.path)}?${file.changed}`, alt: '', loading: 'lazy', decoding: 'async', draggable: 'false' })
 const size = bytes => {
   const mb = bytes / 1e6
   return mb < 1 ? `${Math.max(1, Math.round(bytes / 1e3))} KB` : `${mb.toLocaleString(undefined, { maximumFractionDigits: 1 })} MB`
@@ -17,17 +17,23 @@ const date = ms => new Date(ms).toLocaleDateString(undefined, { dateStyle: 'medi
 const pageLinks = file => file.used_by.flatMap((path, i) => [i ? ', ' : '', el('a', { href: encode(path) }, nameOf(path))])
 
 /** One item can be selected: with a click or the arrow keys. A double click or Return opens it. */
-export function choose(root, app) {
+export function choose(root, app, label) {
   const items = [...root.querySelectorAll('[data-path]')]
   let at = -1
+  // VoiceOver reads the selected item, because the list has the focus and names it.
+  root.tabIndex = 0
+  items.forEach((item, i) => { item.id = `item${i}` })
   const select = (i, scroll) => {
     items[at]?.setAttribute('aria-selected', 'false')
     at = i
     items[at]?.setAttribute('aria-selected', 'true')
+    if (items[at]) root.setAttribute('aria-activedescendant', items[at].id); else root.removeAttribute('aria-activedescendant')
+    if (document.activeElement === document.body) root.focus({ preventScroll: true })
     if (scroll) items[at]?.scrollIntoView({ block: 'nearest' })
     app.pick(items[at]?.dataset.path)
   }
   root.setAttribute('role', 'listbox')
+  root.setAttribute('aria-label', label)
   for (const i of items) { i.setAttribute('role', 'option'); i.setAttribute('aria-selected', 'false') }
   root.addEventListener('click', e => { if (!e.target.closest('a')) select(items.indexOf(e.target.closest('[data-path]'))) })
   root.addEventListener('dblclick', e => {
@@ -79,7 +85,7 @@ export function grid(files, app) {
     root.append(el('div', { class: 'cells' }, ...items.map(f =>
       el('div', { class: 'cell', 'data-path': f.path }, el('div', { class: 'frame' }, thumb(f)), el('div', { class: 'name' }, el('span', {}, nameOf(f.path)))))))
   }
-  return choose(root, app)
+  return choose(root, app, 'Pictures')
 }
 
 export function list(files, app, { empty, pictures }) {
@@ -88,7 +94,7 @@ export function list(files, app, { empty, pictures }) {
   const rows = files.map(f => el('div', { class: 'row', 'data-path': f.path },
     ...(pictures ? [el('div', { class: 'frame' }, thumb(f.preview ? { path: f.preview, changed: f.preview_changed } : f))] : []),
     el('span', { class: 'name' }, nameOf(f.path)), el('span', {}, date(f.changed)), el('span', {}, size(f.size)), el('span', {}, ...pageLinks(f))))
-  return choose(el('div', { class: pictures ? 'list pictures' : 'list' }, head, ...rows), app)
+  return choose(el('div', { class: pictures ? 'list pictures' : 'list' }, head, ...rows), app, pictures ? 'Models' : 'Plans')
 }
 
 /** One picture, as large as the window allows. The arrow keys move through its group. */

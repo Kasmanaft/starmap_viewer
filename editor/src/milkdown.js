@@ -1,11 +1,11 @@
 import { Editor, defaultValueCtx, editorViewCtx, editorViewOptionsCtx, parserCtx, remarkCtx, remarkStringifyOptionsCtx, rootCtx, serializerCtx } from '@milkdown/kit/core'
-import { commonmark, imageSchema, remarkPreserveEmptyLinePlugin, syncHeadingIdPlugin } from '@milkdown/kit/preset/commonmark'
+import { commonmark, imageSchema, insertHrInputRule, remarkPreserveEmptyLinePlugin, syncHeadingIdPlugin } from '@milkdown/kit/preset/commonmark'
 import { gfm, taskCheckboxPlugin } from '@milkdown/kit/preset/gfm'
 import { history } from '@milkdown/kit/plugin/history'
 import { Plugin, TextSelection } from '@milkdown/kit/prose/state'
 import { Decoration, DecorationSet } from '@milkdown/kit/prose/view'
 import { $prose, $view } from '@milkdown/kit/utils'
-import { format } from './format.js'
+import { dividerShortcut, format } from './format.js'
 import { incoming, linkShortcut } from './insert.js'
 import { keeper, splitFrontMatter } from './keep.js'
 import { encode, nameOf, resolve } from './links.js'
@@ -44,9 +44,9 @@ const missingLinks = (from, exists) => $prose(() => new Plugin({
   },
 }))
 
-// These two change the document on their own: one writes <br /> for every empty line, the other
-// gives headings an id that nothing here uses.
-const quiet = new Set([remarkPreserveEmptyLinePlugin, syncHeadingIdPlugin].flat())
+// The first two change the document on their own: one writes <br /> for every empty line, the other
+// gives headings an id that nothing here uses. The last one leaves no line below a divider.
+const quiet = new Set([remarkPreserveEmptyLinePlugin, syncHeadingIdPlugin, insertHrInputRule].flat())
 
 /**
  * Shows Markdown in `root`. `from` is the page's own path, for its links and pictures. `files` returns
@@ -62,7 +62,7 @@ export async function open(root, source, { from = '/Pages/Page.md', exists = () 
       ctx.set(editorViewOptionsCtx, { editable: () => editable && !locked, attributes: { spellcheck: 'true' } })
       ctx.update(remarkStringifyOptionsCtx, o => ({ ...o, bullet: '-', rule: '-', emphasis: '*', strong: '*', listItemIndent: 'one' }))
     })
-    .use([...commonmark, ...gfm].flat().filter(p => !quiet.has(p))).use(history).use(taskCheckboxPlugin).use(picture(from)).use(missingLinks(from, exists)).use(quoteSources).use(linkShortcut(from, files)).use(incoming(from, files, bringIn)).use(edits)
+    .use([...commonmark, ...gfm].flat().filter(p => !quiet.has(p))).use(history).use(taskCheckboxPlugin).use(picture(from)).use(missingLinks(from, exists)).use(quoteSources).use(dividerShortcut).use(linkShortcut(from, files)).use(incoming(from, files, bringIn)).use(edits)
     .create()
   const { ctx } = editor
   const view = ctx.get(editorViewCtx)

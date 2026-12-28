@@ -7,6 +7,8 @@
 //   drop /path/to/picture.png 600,400 (as from Finder, $STARMAP_ROOT is known)
 //   clip /Pictures/a.png (puts it on the clipboard of the test)
 //   menu Rename…    answer Jump gates|Technology (for the next question, or "cancel")
+//   menus View (one menu, or all)    speak (what VoiceOver finds around the page)    window (its size)
+//   opened 1000 (how long the first page took, and the limit, in milliseconds)
 //   size 700,500    focus (prints which window has the keys)
 // Points are measured from the top left of the window. Anything else is a CSS selector in the page.
 // The app quits after the last step.
@@ -14,6 +16,7 @@
 // STARMAP_SELFTEST runs the editor test in selftest.js instead.
 #import "web_view.h"
 #include <dlfcn.h>
+#include <sys/sysctl.h>
 
 static NSString *Env(NSString *name) { return NSProcessInfo.processInfo.environment[name]; }
 
@@ -39,6 +42,8 @@ void RememberMenu(NSMenu *menu) {
 static NSMenuItem *Find(NSMenu *menu, NSString *title) {
     if ([menu.delegate respondsToSelector:@selector(menuNeedsUpdate:)]) [menu.delegate menuNeedsUpdate:menu];
     for (NSMenuItem *i in menu.itemArray) {
+        // Some titles depend on what is shown, such as "Hide Sidebar".
+        if ([i.target respondsToSelector:@selector(validateMenuItem:)]) [i.target validateMenuItem:i];
         if ([i.title isEqualToString:title]) return i;
         NSMenuItem *inside = i.submenu ? Find(i.submenu, title) : nil;
         if (inside) return inside;
@@ -56,6 +61,36 @@ static void Choose(NSString *title) {
     g_page.pointed = nil;
 }
 
+// The whole menu bar with its shortcuts. A command in brackets can't be chosen now, and one with a check mark is on.
+static void Menus(NSMenu *menu, int depth) {
+    [menu update];
+    for (NSMenuItem *i in menu.itemArray) {
+        if (i.separatorItem || i.hidden) continue;
+        NSMutableString *keys = [NSMutableString string];
+        NSEventModifierFlags m = i.keyEquivalentModifierMask;
+        if (i.keyEquivalent.length) {
+            if (m & NSEventModifierFlagControl) [keys appendString:@"⌃"];
+            if (m & NSEventModifierFlagOption) [keys appendString:@"⌥"];
+            if (m & NSEventModifierFlagShift) [keys appendString:@"⇧"];
+            if (m & NSEventModifierFlagCommand) [keys appendString:@"⌘"];
+            unichar c = [i.keyEquivalent characterAtIndex:0];
+            [keys appendString:c == NSUpArrowFunctionKey ? @"↑" : c == NSDownArrowFunctionKey ? @"↓" : i.keyEquivalent.uppercaseString];
+        }
+        NSString *title = i.submenu.title.length ? i.submenu.title : i.title;
+        printf("%s%s%s%s %s\n", [@"" stringByPaddingToLength:depth * 2 withString:@" " startingAtIndex:0].UTF8String, i.state ? "✓ " : "", (i.enabled || i.submenu ? title : [NSString stringWithFormat:@"(%@)", title]).UTF8String, "", keys.UTF8String);
+        if (i.submenu && i.submenu != NSApp.servicesMenu) Menus(i.submenu, depth + 1);
+    }
+}
+
+// What VoiceOver finds outside the page: the kind of each element, what it says, and whether it is chosen.
+static void Speak(id element, int depth) {
+    if ([element isKindOfClass:WKWebView.class] || depth > 12) return;
+    NSMutableArray *said = [NSMutableArray array];
+    for (id text in @[ [element accessibilityTitle] ?: @"", [element accessibilityLabel] ?: @"", [element accessibilityValue] ?: @"" ]) if ([text description].length && ![said containsObject:[text description]]) [said addObject:[text description]];
+    printf("%s%s %s%s\n", [@"" stringByPaddingToLength:depth * 2 withString:@" " startingAtIndex:0].UTF8String, [[element accessibilityRole] substringFromIndex:2].UTF8String, [said componentsJoinedByString:@" | "].UTF8String, [element isAccessibilitySelected] ? " (chosen)" : "");
+    for (id child in [element accessibilityChildren]) Speak(child, depth + 1);
+}
+
 static void Mouse(NSWindow *w, NSPoint at, NSString *verb) {
     BOOL right = [verb isEqualToString:@"right"];
     NSPoint p = NSMakePoint(at.x, w.contentView.bounds.size.height - at.y);
@@ -65,7 +100,7 @@ static void Mouse(NSWindow *w, NSPoint at, NSString *verb) {
 }
 
 static void Key(NSWindow *w, NSString *name, NSString *mods) {
-    NSNumber *code = @{ @"space": @49, @"a": @0, @"return": @36, @"escape": @53, @"left": @123, @"right": @124, @"down": @125, @"up": @126,
+    NSNumber *code = @{ @"space": @49, @"a": @0, @"i": @34, @"u": @32, @"return": @36, @"escape": @53, @"left": @123, @"right": @124, @"down": @125, @"up": @126,
         @"[": @33, @"]": @30, @"c": @8, @"h": @4, @"r": @15, @"b": @11, @"=": @24, @"-": @27, @"0": @29, @"n": @45, @"o": @31, @"f": @3, @"g": @5, @"k": @40, @"z": @6, @"tab": @48, @"delete": @51, @"s": @1, @"y": @16 }[name];
     if (!code) { printf("unknown key: %s\n", name.UTF8String); return; }
     CGEventFlags flags = 0;
@@ -150,6 +185,14 @@ static void CheckFocus(void) {
     fprintf(stderr, "%s has the focus, so clicks and keys may have missed. Run the test again.\n", NSWorkspace.sharedWorkspace.frontmostApplication.localizedName.UTF8String ?: "Another app");
 }
 
+/// When the app was started, in milliseconds since 1970, as in the page.
+static double Started(void) {
+    struct kinfo_proc p;
+    size_t size = sizeof p;
+    int name[] = { CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid() };
+    return sysctl(name, 4, &p, &size, NULL, 0) ? 0 : p.kp_proc.p_starttime.tv_sec * 1000.0 + p.kp_proc.p_starttime.tv_usec / 1000.0;
+}
+
 static void Next(WKWebView *web, NSArray<NSString *> *steps, NSUInteger i) {
     fflush(stdout);
     if (i) CheckFocus();
@@ -163,6 +206,13 @@ static void Next(WKWebView *web, NSArray<NSString *> *steps, NSUInteger i) {
     if ([verb isEqualToString:@"js"]) {
         [web callAsyncJavaScript:[@"return JSON.stringify(await (" stringByAppendingFormat:@"%@)) ?? ''", rest] arguments:nil inFrame:nil inContentWorld:WKContentWorld.pageWorld completionHandler:^(id r, NSError *e) {
             printf("%s\n", r ? [r UTF8String] : [e.userInfo[@"WKJavaScriptExceptionMessage"] description].UTF8String);
+            on(0);
+        }];
+        return;
+    }
+    if ([verb isEqualToString:@"opened"]) {
+        [web callAsyncJavaScript:@"return performance.timeOrigin + performance.getEntriesByName('shown')[0].startTime" arguments:nil inFrame:nil inContentWorld:WKContentWorld.pageWorld completionHandler:^(id r, NSError *e) {
+            printf("First page after the start %.0f %s\n", [r doubleValue] - Started(), rest.UTF8String);
             on(0);
         }];
         return;
@@ -220,6 +270,12 @@ static void Next(WKWebView *web, NSArray<NSString *> *steps, NSUInteger i) {
     if ([verb isEqualToString:@"size"]) [web.window setContentSize:NSMakeSize(words[0].doubleValue, [[rest componentsSeparatedByString:@","][1] doubleValue])];
     else if ([verb isEqualToString:@"key"]) Key(web.window, words[0], words.count > 1 ? words[1] : @"");
     else if ([verb isEqualToString:@"shot"]) Shot(web.window, rest);
+    else if ([verb isEqualToString:@"speak"]) for (id child in web.window.contentView.accessibilityChildren) Speak(child, 0);
+    else if ([verb isEqualToString:@"menus"]) {
+        // One menu, or all of them.
+        for (NSMenuItem *i in NSApp.mainMenu.itemArray) if (!rest.length || [i.submenu.title isEqualToString:rest]) Menus(i.submenu, 0);
+    }
+    else if ([verb isEqualToString:@"window"]) printf("%s\n", NSStringFromSize(web.window.frame.size).UTF8String);
     else if ([verb isEqualToString:@"focus"]) printf("focus: %s%s\n", NSApp.keyWindow == web.window ? "window" : web.window.attachedSheet ? "dialog" : NSApp.keyWindow ? "Quick Look" : "none", NSApp.active ? "" : ", app in the background");
     else if (step.length) printf("unknown step: %s\n", step.UTF8String);
     on(step.length ? 0.25 : 0);

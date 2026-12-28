@@ -2,12 +2,13 @@
 # Runs every test, on throwaway copies of the Starmap folder and in the real window. The editor test
 # opens each page, changes one word in every block and saves. The other tests follow the steps in
 # tests/ with real clicks and keys. ./test.sh --accept stores their answers as expected. ./test.sh
-# reader (or editing, formatting, quotes, organizing, finding) runs only that one after the rule tests.
+# reader (or editing, formatting, quotes, organizing, finding, finishing, speed) runs only that one after the
+# rule tests. Don't use the Mac meanwhile, because the clicks and keys need the window in front.
 set -eu
 cd "${0:A:h}"
 blood=${BLOOD:-$(command -v blood || echo ~/.blood/bin/blood)}
 tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
+trap 'rm -rf "$tmp"; defaults delete starmap-wiki-test-$$ 2>/dev/null; rm -f ~/Library/Preferences/starmap-wiki-test-$$.plist' EXIT
 
 $blood test
 (cd editor && npm run -s build) & page=$!
@@ -26,7 +27,7 @@ copy() {
 # Follows the steps in a file and compares the answers. The time and the day are different every time.
 follow() {
     STARMAP_STEPS=$(<tests/$1.steps) "$tmp/wiki" > "$tmp/$1.raw" || { cat "$tmp/$1.raw"; exit 1; }
-    sed -E "s/$(date +%F)/TODAY/g; s/ [0-9]{2}\\.[0-9]{2}\\.[0-9]{2}( [0-9]+)?\\.md/ TIME.md/g" "$tmp/$1.raw" > "$tmp/$1.txt"
+    sed -E "s/$(date +%F)/TODAY/g; s/Use (Light|Dark) Appearance/Use the Other Appearance/; s/ [0-9]{2}\\.[0-9]{2}\\.[0-9]{2}( [0-9]+)?\\.md/ TIME.md/g" "$tmp/$1.raw" > "$tmp/$1.txt"
     if [[ $accept == --accept ]]; then cp "$tmp/$1.txt" tests/$1.expected; fi
     diff tests/$1.expected "$tmp/$1.txt"
 }
@@ -89,7 +90,30 @@ follow finding
 # The text size and the appearance are still the same after the app opens again.
 follow remembering
 defaults delete $STARMAP_SETTINGS
+unset STARMAP_SETTINGS
 echo "Finding test passed"
+fi
+
+if wanted finishing; then
+copy finishing
+export STARMAP_SETTINGS=starmap-wiki-test-$$
+follow finishing
+# The window, the page and the place in it are the same after the app opens again.
+follow reopening
+defaults delete $STARMAP_SETTINGS
+unset STARMAP_SETTINGS
+echo "Finishing test passed"
+fi
+
+if wanted speed; then
+copy speed
+python3 -I tests/big.py "$STARMAP_ROOT"
+for lib in /opt/homebrew/opt/llvm@20/lib/libLLVM.dylib(N); do export BLOOD_LIBLLVM=$lib; done
+$blood build app.main -o "$tmp/fast"
+STARMAP_STEPS=$(<tests/speed.steps) "$tmp/fast" > "$tmp/speed.txt" 2>&1
+# Each line ends with the time and the limit, in milliseconds.
+tr -d '"' < "$tmp/speed.txt" | sed 's/\\n/\n/g' | awk '/ [0-9]+ [0-9]+$/ { n++; slow += $(NF-1) > $NF; print } END { exit slow || n != 9 }' || { echo "Too slow"; cat "$tmp/speed.txt"; exit 1; }
+echo "Speed test passed"
 fi
 
 wait $selftest || { cat "$tmp/report.txt" "$tmp/selftest.err"; exit 1; }
