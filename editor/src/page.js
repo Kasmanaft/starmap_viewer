@@ -151,7 +151,8 @@ document.addEventListener('click', e => {
 })
 document.addEventListener('contextmenu', e => {
   const to = fileAt(e.target)
-  act({ do: 'point', file: find(to) ? describe(to) : null, table: !!(editor()?.editable && e.target.closest('td, th')) })
+  if (!to && editor()?.editable && !getSelection().toString().trim()) editor().cursorAt(e.clientX, e.clientY)
+  act({ do: 'point', file: find(to) ? describe(to) : null, table: !!(editor()?.editable && e.target.closest('td, th')), style: !!(editor()?.editable && e.target.closest('.ProseMirror') && !e.target.closest('td, th, li, pre, .picture')) })
 })
 document.addEventListener('keydown', e => {
   if (e.metaKey || e.ctrlKey || e.altKey || e.target.isContentEditable || e.target.localName === 'input') return
@@ -199,7 +200,7 @@ globalThis.wiki = {
     else if (what === 'page') finder.open()
     else finder.step(what === 'next' ? 1 : -1)
   },
-  format(name) { if (name === 'link') bar.askLink(); else if (editor()?.editable) editor().format(name) },
+  format(name) { if (name === 'link') bar.askLink(); else if (name === 'quote') bar.askQuote(); else if (editor()?.editable) editor().format(name) },
   changed,
   /** Saves everything. Returns the pages for which that wasn't possible. */
   async finish() {

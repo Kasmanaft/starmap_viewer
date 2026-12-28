@@ -2,7 +2,7 @@
 # Runs every test, on throwaway copies of the Starmap folder and in the real window. The editor test
 # opens each page, changes one word in every block and saves. The other tests follow the steps in
 # tests/ with real clicks and keys. ./test.sh --accept stores their answers as expected. ./test.sh
-# reader (or editing, organizing, finding) runs only that one after the rule tests.
+# reader (or editing, formatting, quotes, organizing, finding) runs only that one after the rule tests.
 set -eu
 cd "${0:A:h}"
 blood=${BLOOD:-$(command -v blood || echo ~/.blood/bin/blood)}
@@ -60,10 +60,22 @@ grep -rq "Agent 20" "$STARMAP_BACKUPS" || { echo "Quitting lost the other versio
 echo "Editing test passed"
 fi
 
-export TESTS=$PWD/tests
+export TESTS=$PWD/tests ORIGINAL="$PWD/Test copy"
+if wanted formatting; then
+copy formatting
+follow formatting
+echo "Formatting test passed"
+fi
+
+if wanted quotes; then
+copy quotes
+follow quotes
+echo "Quotes test passed"
+fi
+
 if wanted organizing; then
 copy organizing
-export STARMAP_TRASH=$tmp/trash ORIGINAL="$PWD/Test copy"
+export STARMAP_TRASH=$tmp/trash
 mkdir "$STARMAP_TRASH"
 follow organizing
 echo "Organizing test passed"

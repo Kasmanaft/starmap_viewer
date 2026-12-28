@@ -75,6 +75,12 @@ void TidyMenu(NSMenu *menu) {
         if ([menu itemAtIndex:i].separatorItem && (i == 0 || i == menu.numberOfItems - 1 || [menu itemAtIndex:i - 1].separatorItem)) [menu removeItemAtIndex:i];
 }
 
+/// Name, command and shortcut, for the Format menu and the context menu.
+static NSArray<NSArray *> *ParagraphStyles(void) {
+    NSNumber *option = @(NSEventModifierFlagOption);
+    return @[ @[ @"Heading 1", @"h1", @"1", option ], @[ @"Heading 2", @"h2", @"2", option ], @[ @"Heading 3", @"h3", @"3", option ], @[ @"Heading 4", @"h4", @"4", option ], @[ @"Body", @"body", @"0", option ] ];
+}
+
 @implementation PageView
 
 - (BOOL)acceptsPreviewPanelControl:(QLPreviewPanel *)p { return YES; }
@@ -96,6 +102,12 @@ void TidyMenu(NSMenu *menu) {
             for (NSString *no in @[ @"Reload", @"GoBack", @"GoForward", @"NewWindow", @"Download", @"OpenLink", @"CopyImage", @"CopyLink", @"Font", @"Paragraph Direction", @"Selection Direction" ])
                 // The last three would change how text looks in ways Markdown can't store. They have no identifier.
                 if ([i.identifier containsString:no] || [i.title isEqualToString:no]) { [menu removeItem:i]; break; }
+        }
+        if (g_page.canStyle) {
+            [menu addItem:NSMenuItem.separatorItem];
+            NSMenu *styles = [[NSMenu alloc] initWithTitle:@"Paragraph Style"];
+            for (NSArray *i in ParagraphStyles()) [g_page addFormat:i to:styles];
+            [menu addItemWithTitle:@"Paragraph Style" action:nil keyEquivalent:@""].submenu = styles;
         }
         if (g_page.inTable) {
             [menu addItem:NSMenuItem.separatorItem];
@@ -234,6 +246,7 @@ void TidyMenu(NSMenu *menu) {
     } else if ([what isEqualToString:@"point"]) {
         self.pointed = file;
         self.inTable = [b[@"table"] boolValue];
+        self.canStyle = [b[@"style"] boolValue];
     }
     else if ([what isEqualToString:@"look"]) [self quickLook:nil];
     else if ([what isEqualToString:@"reveal"]) [self showInFinder:nil];
@@ -279,6 +292,13 @@ void TidyMenu(NSMenu *menu) {
     if (Testing()) { printf("would copy %s\n", self.file[@"link"].UTF8String); return; }
     [Clipboard() clearContents];
     [Clipboard() setString:self.file[@"link"] forType:NSPasteboardTypeString];
+}
+
+- (void)addFormat:(NSArray *)i to:(NSMenu *)menu {
+    NSMenuItem *item = [menu addItemWithTitle:i[0] action:@selector(format:) keyEquivalent:i[2]];
+    item.keyEquivalentModifierMask = NSEventModifierFlagCommand | [i[3] unsignedIntegerValue];
+    item.representedObject = i[1];
+    item.target = self;
 }
 
 - (void)format:(NSMenuItem *)s { [self run:@"wiki.format(path)" with:s.representedObject]; }
@@ -369,13 +389,12 @@ void TidyMenu(NSMenu *menu) {
     [bar insertItemWithTitle:@"" action:nil keyEquivalent:@"" atIndex:4].submenu = go;
 
     NSMenu *format = [[NSMenu alloc] initWithTitle:@"Format"];
-    NSEventModifierFlags shift = NSEventModifierFlagShift, option = NSEventModifierFlagOption;
-    for (NSArray *i in @[
-        @[ @"Title", @"title", @"1", @(option) ], @[ @"Heading", @"heading", @"2", @(option) ], @[ @"Subheading", @"subheading", @"3", @(option) ], @[ @"Body", @"body", @"0", @(option) ], @[],
+    NSEventModifierFlags shift = NSEventModifierFlagShift;
+    for (NSArray *i in [ParagraphStyles() arrayByAddingObjectsFromArray:@[ @[],
         @[ @"Bold", @"bold", @"b", @0 ], @[ @"Italic", @"italic", @"i", @0 ], @[ @"Strikethrough", @"strikethrough", @"x", @(shift) ], @[ @"Code", @"code", @"e", @0 ], @[ @"Add Link…", @"link", @"k", @0 ], @[],
-        @[ @"Bulleted List", @"bullets", @"8", @(shift) ], @[ @"Numbered List", @"numbers", @"7", @(shift) ], @[ @"Checklist", @"checklist", @"l", @(shift) ], @[ @"Quote", @"quote", @"", @0 ], @[ @"Divider", @"divider", @"", @0 ], @[],
-    ]) {
-        if (i.count) add(format, format.numberOfItems, i[0], @selector(format:), i[2], [i[3] unsignedIntegerValue]).representedObject = i[1];
+        @[ @"Bulleted List", @"bullets", @"8", @(shift) ], @[ @"Numbered List", @"numbers", @"7", @(shift) ], @[ @"Checklist", @"checklist", @"l", @(shift) ], @[ @"Quote…", @"quote", @"", @0 ], @[ @"Divider", @"divider", @"", @0 ], @[],
+    ]]) {
+        if (i.count) [self addFormat:i to:format];
         else [format addItem:NSMenuItem.separatorItem];
     }
     NSMenu *table = [[NSMenu alloc] initWithTitle:@"Table"];

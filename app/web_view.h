@@ -20,11 +20,12 @@ typedef void (^Reply)(id, NSString *);
 @property (copy) NSArray<NSString *> *groups;
 @property uint64_t nextTask;
 @property int wake, wakeRead;
-@property BOOL sidebar, sidebarPressed, folderChanged, inTable, menuWanted;
+@property BOOL sidebar, sidebarPressed, folderChanged, inTable, canStyle, menuWanted;
 - (NSDictionary<NSString *, NSString *> *)file;
 - (NSString *)place;
 - (void)run:(NSString *)js with:(NSString *)path;
 - (void)addTableCommands:(NSMenu *)menu;
+- (void)addFormat:(NSArray *)i to:(NSMenu *)menu;
 @end
 
 /// Commands that change the folder, in organize.m.

@@ -1,0 +1,23 @@
+
+
+""
+"selected"
+"H1 H2 H3 H4 B I S Quote Link"
+["H1 H2* H3 H4 B I S Quote Link","<h2 id=\"a-new-part\">A new part</h2>"]
+["H1 H2 H3* H4 B I S Quote Link","<h3 id=\"a-new-part\">A new part</h3>"]
+"H1 H2 H3* H4 B* I S Quote Link"
+["H1 H2 H3 H4 B I S Quote Link","<p>A new part</p>"]
+menu: Cut, Copy, Paste, , Spelling and Grammar, Substitutions, Speech, , Paragraph Style
+["<h4 id=\"\">Next part</h4>","Ship plans and timeline"]
+["The ship that flies slower than light to a new star and builds a star gate there. It is the only kind of ship that travels between stars without a gate.","","A new part","","#### Next part","","- [Ship plans and timeline](../../Plans/constructor-ship-plans.html)"]
+"selected"
+"B I S Link*"
+"nothing selected"
+menu: Cut, Copy, Paste, , Spelling and Grammar, Substitutions, Speech
+"selected"
+"H1* H2 H3 H4 B I S Quote Link"
+4a5,8
+> A new part
+> 
+> #### Next part
+> 

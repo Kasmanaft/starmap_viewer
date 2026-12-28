@@ -1,0 +1,66 @@
+js (window.file = () => fetch(encodeURI(wiki.here())).then(r => r.text()).then(t => t.split('\n').slice(4, 12)), window.fields = () => [...document.querySelectorAll('.format input')].map(f => f.placeholder + '=' + f.value + (f === document.activeElement ? '*' : '')).concat([...document.querySelectorAll('.format button')].map(b => b.textContent)), window.quote = () => document.querySelector('blockquote')?.outerHTML ?? 'no quote', window.pick = q => (document.querySelector('.ProseMirror').focus(), getSelection().selectAllChildren(document.querySelector(q)), 'selected'), wiki.go('/Pages/Ships/Constructor ship.md'))
+wait 0.6
+click article p
+js getSelection().modify('move', 'forward', 'paragraphboundary')
+key return
+type The stars are far.
+js pick('.ProseMirror > p:nth-child(3)')
+wait 0.2
+click .format .quote
+wait 0.2
+js [quote(), fields()]
+type Ada Example
+key tab
+type example.com/stars
+js fields()
+key return
+wait 0.2
+js [quote(), !!document.querySelector('.format input')]
+type  And old.
+wait 1.3
+js file()
+js pick('blockquote p')
+wait 0.2
+js [...document.querySelectorAll('.format button:not([hidden])')].map(b => b.textContent + (b.getAttribute('aria-pressed') === 'true' ? '*' : '')).join(' ')
+click .format .quote
+wait 0.2
+js fields()
+key a cmd
+key delete
+menu New Page…
+wait 0.6
+key escape
+wait 0.5
+js [fields(), document.hasFocus()]
+key return
+wait 1.3
+js file()
+menu Quote…
+wait 0.2
+js fields()
+key tab
+key a cmd
+key delete
+type https://www.example.org/a
+click article h1
+wait 1.3
+js file()
+key z cmd
+wait 0.2
+js quote()
+js pick('blockquote p')
+wait 0.2
+click .format .quote
+wait 0.2
+click .format .remove
+wait 1.3
+js [quote(), (await file()).slice(0, 3)]
+menu Quote…
+wait 0.2
+key escape
+wait 0.2
+js [quote(), document.querySelector('.ProseMirror').contains(document.activeElement)]
+key z cmd
+js pick('.ProseMirror td')
+wait 0.2
+js [...document.querySelectorAll('.format button:not([hidden])')].map(b => b.textContent).join(' ')

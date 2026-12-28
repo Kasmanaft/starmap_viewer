@@ -1,0 +1,21 @@
+
+
+"selected"
+["<blockquote><p>The stars are far.</p></blockquote>",["Author=*","Web address="]]
+["Author=Ada Example","Web address=example.com/stars*"]
+["<blockquote><p>The stars are far.</p><p class=\"source\">— <a href=\"https://example.com/stars\">Ada Example</a></p></blockquote>",false]
+["> The stars are far. And old.",">","> — [Ada Example](https://example.com/stars)","","- [Ship plans and timeline](../../Plans/constructor-ship-plans.html)","- **Blender file:** [`constructor-ship.blend`](../../Models/constructor-ship.blend), with two scenes: in flight, and building a gate.","","![Approved picture: coasting between the stars](../../Pictures/Constructor%20ship/constructor-ship-coasting-approved.png)"]
+"selected"
+"H1 H2 H3 H4 B I S Quote* Link"
+["Author=Ada Example*","Web address=https://example.com/stars","Remove Quote"]
+question: New Page
+[["Author=*","Web address=https://example.com/stars","Remove Quote"],true]
+["> The stars are far. And old.",">","> — [example.com](https://example.com/stars)","","- [Ship plans and timeline](../../Plans/constructor-ship-plans.html)","- **Blender file:** [`constructor-ship.blend`](../../Models/constructor-ship.blend), with two scenes: in flight, and building a gate.","","![Approved picture: coasting between the stars](../../Pictures/Constructor%20ship/constructor-ship-coasting-approved.png)"]
+["Author=*","Web address=https://example.com/stars","Remove Quote"]
+["> The stars are far. And old.",">","> — [example.org](https://www.example.org/a)","","- [Ship plans and timeline](../../Plans/constructor-ship-plans.html)","- **Blender file:** [`constructor-ship.blend`](../../Models/constructor-ship.blend), with two scenes: in flight, and building a gate.","","![Approved picture: coasting between the stars](../../Pictures/Constructor%20ship/constructor-ship-coasting-approved.png)"]
+"<blockquote><p>The stars are far. And old.</p><p class=\"source\">— <a href=\"https://example.com/stars\">example.com</a></p></blockquote>"
+"selected"
+["no quote",["The stars are far. And old.","","- [Ship plans and timeline](../../Plans/constructor-ship-plans.html)"]]
+["<blockquote><p>The stars are far. And old.</p></blockquote>",true]
+"selected"
+"B I S Link"

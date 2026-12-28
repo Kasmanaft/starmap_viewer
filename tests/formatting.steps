@@ -1,0 +1,43 @@
+js (window.file = () => fetch(encodeURI(wiki.here())).then(r => r.text()), window.bar = () => [...document.querySelectorAll('.format button:not([hidden])')].map(b => b.textContent + (b.getAttribute('aria-pressed') === 'true' ? '*' : '')).join(' '), wiki.go('/Pages/Ships/Constructor ship.md'))
+wait 0.6
+click article p
+js getSelection().modify('move', 'forward', 'paragraphboundary')
+key return
+type A new part
+js bar()
+js (getSelection().modify('extend', 'backward', 'paragraphboundary'), 'selected')
+wait 0.2
+js bar()
+click .format .h2
+wait 0.2
+js [bar(), document.querySelector('.ProseMirror').children[2].outerHTML]
+click .format .h3
+wait 0.2
+js [bar(), document.querySelector('.ProseMirror').children[2].outerHTML]
+click .format .bold
+wait 0.2
+js bar()
+click .format .bold
+click .format .h3
+wait 0.2
+js [bar(), document.querySelector('.ProseMirror').children[2].outerHTML]
+key right
+key return
+wait 0.2
+right .ProseMirror > p:nth-child(4)
+menu Heading 4
+type Next part
+wait 0.2
+js [document.querySelector('.ProseMirror').children[3].outerHTML, document.querySelector('.ProseMirror li').textContent]
+wait 1.3
+js file().then(t => t.split('\n').slice(2, 9))
+js (getSelection().selectAllChildren(document.querySelector('.ProseMirror li p')), 'selected')
+wait 0.2
+js bar()
+js (getSelection().collapseToStart(), 'nothing selected')
+right .ProseMirror li
+js (getSelection().selectAllChildren(document.querySelector('.ProseMirror h1')), 'selected')
+wait 0.2
+js bar()
+wait 1.3
+sh diff "$ORIGINAL/Pages/Ships/Constructor ship.md" "$STARMAP_ROOT/Pages/Ships/Constructor ship.md"

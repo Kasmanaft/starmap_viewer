@@ -9,6 +9,7 @@ import { format } from './format.js'
 import { incoming, linkShortcut } from './insert.js'
 import { keeper, splitFrontMatter } from './keep.js'
 import { encode, nameOf, resolve } from './links.js'
+import { quoteAt, quoteSources } from './quote.js'
 
 /** A picture with its description as a caption. One from the web would need the network, so it is only a link. */
 const picture = from => $view(imageSchema.node, () => node => {
@@ -61,7 +62,7 @@ export async function open(root, source, { from = '/Pages/Page.md', exists = () 
       ctx.set(editorViewOptionsCtx, { editable: () => editable && !locked, attributes: { spellcheck: 'true' } })
       ctx.update(remarkStringifyOptionsCtx, o => ({ ...o, bullet: '-', rule: '-', emphasis: '*', strong: '*', listItemIndent: 'one' }))
     })
-    .use([...commonmark, ...gfm].flat().filter(p => !quiet.has(p))).use(history).use(taskCheckboxPlugin).use(picture(from)).use(missingLinks(from, exists)).use(linkShortcut(from, files)).use(incoming(from, files, bringIn)).use(edits)
+    .use([...commonmark, ...gfm].flat().filter(p => !quiet.has(p))).use(history).use(taskCheckboxPlugin).use(picture(from)).use(missingLinks(from, exists)).use(quoteSources).use(linkShortcut(from, files)).use(incoming(from, files, bringIn)).use(edits)
     .create()
   const { ctx } = editor
   const view = ctx.get(editorViewCtx)
@@ -91,6 +92,13 @@ export async function open(root, source, { from = '/Pages/Page.md', exists = () 
       view.setProps({})
       return () => { locked = false; view.setProps({}) }
     },
+    /** A right click on an empty line selects its line break too, and typing would then join it with the next line. */
+    cursorAt(left, top) {
+      const at = view.posAtCoords({ left, top })
+      if (!at) return
+      view.focus()
+      view.dispatch(view.state.tr.setSelection(TextSelection.near(view.state.doc.resolve(at.pos))))
+    },
     /** Puts the cursor on a new line at the end. The line is only written once there is text in it. */
     start() {
       const end = view.state.doc.content.size, tr = view.state.tr.insert(end, view.state.schema.nodes.paragraph.create())
@@ -115,6 +123,8 @@ export async function open(root, source, { from = '/Pages/Page.md', exists = () 
     /** Draws the links again, after files came or went. */
     refresh: () => view.dispatch(view.state.tr),
     format: (name, value) => { view.focus(); return format(ctx, view, name, value) },
+    /** The author and address of the quote around the cursor, or null. */
+    quote: () => quoteAt(view.state),
     close: () => editor.destroy(),
   }
 }

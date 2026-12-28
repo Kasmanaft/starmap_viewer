@@ -90,7 +90,8 @@ There are **no Markdown pages yet**. The seven documents currently live in Leo's
 
 - Open, edit, create, rename and move pages, and move pages to the Trash.
 - Edit directly in the formatted page. There is no preview mode and no split view.
-- Type Markdown shortcuts (`## `, `- `, `**bold**`) or use the Format menu. Selecting text shows a small format bar.
+- Type Markdown shortcuts (`## `, `- `, `**bold**`) or use the Format menu. Selecting text shows a small format bar with H1 to H4, bold, italic, strikethrough, quotes and links. Leo doesn't need code, so that is only in the Format menu. A right click offers the paragraph styles, also on an empty line.
+- A quote can have an author, a web address, or both. They are written as its last line, `> — [Author](https://example.com)`, because Markdown has no field for them.
 - Tables are edited in place: move with Tab, and add or remove rows and columns.
 - Click a link to open it. Links to missing pages look different and offer to create the page.
 - Drag a picture from the app or Finder into a page. A picture from outside the Starmap folder is copied into `Reference` first.
