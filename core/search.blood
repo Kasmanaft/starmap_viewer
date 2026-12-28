@@ -1,0 +1,105 @@
+/// Finding text in the Starmap folder. Everything is read again for each search, so nothing can be out of date.
+namespace core
+
+/// A file that matches a search, with the lines of a page in which the words stand.
+@derive(std.Json)
+pub struct Found {
+    pub path: str
+    pub lines: Vec<str>
+}
+
+const MOST_LINES: u64 = 3
+
+/// The words of a page as a reader sees them, one line for each paragraph, heading, list item and table row.
+pub fn words_of(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    md.parse_events(text, .Gfm) { batch, mut inlines =>
+        for block in batch.events {
+            match block {
+                .Heading { text: span, .. } | .Para { text: span, .. } => {
+                    let line = ""
+                    inlines.parse(span.slice(batch.text)) { ev => read(ev, mut line) }
+                    out.push(move line)
+                }
+                .Table { text: span, .. } => {
+                    let cells: Vec<md.Span> = []
+                    let n: u64 = 0
+                    for row in text_of(span.slice(batch.text)).split("\n") {
+                        n = n + 1
+                        // The second row only holds the lines under the header.
+                        if n == 2 || row == "" { continue }
+                        md.split_table_row(row, mut cells)
+                        let line = ""
+                        for cell in cells {
+                            if line != "" { line.push("  ") }
+                            inlines.parse_cell(cell.slice(row)) { ev => read(ev, mut line) }
+                        }
+                        out.push(move line)
+                    }
+                }
+                .Code { text: span, .. } => { for line in text_of(span.slice(batch.text)).split("\n") { out.push(line.clone()) } }
+                _ => ()
+            }
+        }
+    }
+    out
+}
+
+fn read(ev: md.Inline, mut line: str) {
+    match ev {
+        .Text { text } | .Code { text } => line.push(text_of(text))
+        .Autolink { text, .. } => line.push(text_of(text))
+        .Break { .. } => line.push(" ")
+        _ => ()
+    }
+}
+
+/// Every file whose name or text holds all the words of `query`. Files with the words in their name come first.
+pub fn search(root: str, query: str) -> Vec<Found> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let words: Vec<str> = []
+    for w in query.lower().split(" ") { if w != "" { words.push(w.clone()) } }
+    let phrase = std.text.join(words, " ")
+    let named: Vec<Found> = []
+    let exact: Vec<Found> = []
+    let loose: Vec<Found> = []
+    if words.is_empty() { return named }
+    for f in library(root)? {
+        let name = name_of(f.path).lower()
+        let in_name = holds_all(name, words)
+        if !f.path.starts_with("/Pages/") {
+            if in_name { named.push(Found { path: f.path.clone(), lines: [] }) }
+            continue
+        }
+        let lines = words_of((try std.sys.Fs.read_text("$root${f.path}")).ok() ?? "")
+        let whole: Vec<str> = []
+        let part: Vec<str> = []
+        let all = name.clone()
+        for i in 0..lines.len() {
+            let low = lines[i].lower()
+            all.push("\n")
+            all.push(low)
+            // The title is already shown as the name.
+            if i == 0 && low == name { continue }
+            if low.contains(phrase) { whole.push(lines[i].clone()) } else if holds_any(low, words) { part.push(lines[i].clone()) }
+        }
+        if !in_name && !holds_all(all, words) { continue }
+        let is_exact = !whole.is_empty()
+        let shown = if is_exact { move whole } else { move part }
+        if shown.len() > MOST_LINES { shown.truncate(MOST_LINES) }
+        let hit = Found { path: f.path.clone(), lines: move shown }
+        if in_name { named.push(move hit) } else if is_exact { exact.push(move hit) } else { loose.push(move hit) }
+    }
+    for f in exact { named.push(Found { path: f.path.clone(), lines: f.lines.clone() }) }
+    for f in loose { named.push(Found { path: f.path.clone(), lines: f.lines.clone() }) }
+    named
+}
+
+fn holds_all(text: str, words: Vec<str>) -> bool {
+    for w in words { if !text.contains(w) { return false } }
+    true
+}
+
+fn holds_any(text: str, words: Vec<str>) -> bool {
+    for w in words { if text.contains(w) { return true } }
+    false
+}

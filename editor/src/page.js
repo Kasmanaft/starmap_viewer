@@ -3,7 +3,10 @@
 import { openDocument } from './document.js'
 import { formatBar } from './formatbar.js'
 import { grid, list, missing, plan, viewer } from './library.js'
-import { encode, isPicture, markdownLink, resolve } from './links.js'
+import { encode, groupOf, isPage, isPicture, markdownLink, resolve } from './links.js'
+import { organizer } from './organize.js'
+import { quickOpen } from './pick.js'
+import { findBar, searchPage } from './search.js'
 
 const act = message => webkit.messageHandlers.act.postMessage(message)
 const native = (what, path) => act({ do: what, file: path ? describe(path) : null })
@@ -14,10 +17,13 @@ const held = new Map()
 
 const find = path => files.find(f => f.path === path)
 const inside = folder => files.filter(f => f.path.startsWith(folder + '/'))
+const groups = () => [...new Set(files.filter(f => isPage(f.path)).map(f => groupOf(f.path)).filter(Boolean))]
 /** What the Mac's own commands need to know about a file. A model's own Quick Look picture is useless. */
 const describe = path => ({ path, look: find(path)?.preview || path, link: markdownLink(path) })
 const editor = () => shown.editor
-const bar = formatBar(editor)
+const bar = formatBar(editor), finder = findBar(editor)
+/** A page that was just made. The cursor goes below its title. */
+let begun = null
 
 function keepPlace(more = {}) {
   try { history.replaceState({ ...history.state, y: scrollY, ...more }, '') } catch { /* WebKit limits how often this can be called. */ }
@@ -28,16 +34,28 @@ const app = {
   replace(path) { location.replace('#' + encode(path)) },
   open(path) { if (path.endsWith('.blend')) native('blender', path); else app.go(path) },
   pick(path) { keepPlace({ picked: path }); native('pick', path) },
+  find,
   look: () => native('look'),
   reveal: () => native('reveal'),
   copy: () => native('copy'),
 }
 
+const pages = organizer({
+  here,
+  find,
+  replace: app.replace,
+  groups,
+  begin(path) { begun = path; app.go(path) },
+  lock: () => shown.lock?.() ?? (() => {}),
+  finish: () => wiki.finish(),
+})
+async function create(path) { if (await pages.make(path) !== 2) { begun = path; show() } }
+
 async function page(path) {
   const kept = held.get(path)
   if (kept) { held.delete(path); await kept.check(); return kept }
   const again = () => { keepPlace(); show() }
-  return await openDocument(path, { exists: to => !!find(to), gone: again, reopen: again }) ?? missing(path)
+  return await openDocument(path, { exists: to => !!find(to), files: () => files, bringIn: from => act({ do: 'take', from }), gone: again, reopen: again }) ?? missing(path, create)
 }
 
 async function view(path) {
@@ -45,8 +63,9 @@ async function view(path) {
   if (path === '/Pictures' || path === '/Reference') return grid(inside(path), app)
   if (path === '/Models') return list(inside(path), app, { empty: 'No Models', pictures: true })
   if (path === '/Plans') return list(inside(path), app, { empty: 'No Plans' })
+  if (path === '/Search' || path.startsWith('/Search/')) return searchPage(path.slice(8), app)
   if (held.has(path)) return page(path)
-  if (!file) return missing(path)
+  if (!file) return missing(path, create)
   if (isPicture(path)) return viewer(file, files, app)
   if (path.startsWith('/Plans/')) return plan(file)
   return page(path)
@@ -54,7 +73,9 @@ async function view(path) {
 
 async function loadFiles() {
   const reply = await fetch('/library.json')
-  if (reply.ok) files = await reply.json()
+  if (!reply.ok) return
+  files = await reply.json()
+  act({ do: 'groups', groups: groups() })
 }
 
 /** Saves a page that is no longer shown. If that isn't possible yet, its text stays in memory. */
@@ -69,11 +90,17 @@ function leave(old) {
 
 let turn = 0
 async function show() {
-  const mine = ++turn, path = here(), { y = 0, picked } = history.state ?? {}
+  const mine = ++turn, { y = 0, picked } = history.state ?? {}
+  let path = here()
   bar.hide()
+  finder.close(false)
   await shown.save?.()
   await leaving
+  await pages.done
   await loadFiles()
+  // A page that was renamed in the meantime is found under its new name.
+  const now = pages.now(path, to => !!find(to))
+  if (now !== path) { app.replace(now); return }
   const next = await view(path)
   // The old page stays until the pictures of the new one are ready, so nothing jumps or flashes.
   await Promise.race([next.ready, new Promise(r => setTimeout(r, 600))])
@@ -83,16 +110,23 @@ async function show() {
   document.querySelector('main').replaceChildren(next.node)
   if (old !== next) leave(old)
   scrollTo(0, y)
+  hold()
   if (next.select && picked) next.select(picked)
   else native('pick', find(path) ? path : null)
+  if (begun === path || path.startsWith('/Search')) next.start?.()
+  begun = null
 }
 
 /** Something in the folder changed, perhaps only because this page was saved. */
 async function changed() {
+  await pages.done
   const before = JSON.stringify(files)
   await loadFiles()
   const same = before === JSON.stringify(files)
+  // Another page is about to be shown.
+  if (shown.path && shown.path !== here()) return
   if (shown.check) { if (!same) shown.refresh(); await shown.check() }
+  else if (shown.again) await shown.again()
   else if (!same) { keepPlace(); await show() }
 }
 
@@ -113,21 +147,33 @@ document.addEventListener('click', e => {
   if (!(link || e.target.closest('.picture')) || Math.hypot(e.clientX - pressed[0], e.clientY - pressed[1]) > 4) return
   e.preventDefault()
   if (!to) act({ do: 'browse', url: link?.getAttribute('href') })
-  else if (find(to)) app.open(to)
+  else if (find(to) || isPage(to)) app.open(to)
 })
 document.addEventListener('contextmenu', e => {
   const to = fileAt(e.target)
   act({ do: 'point', file: find(to) ? describe(to) : null, table: !!(editor()?.editable && e.target.closest('td, th')) })
 })
 document.addEventListener('keydown', e => {
-  if (e.metaKey || e.ctrlKey || e.altKey || e.target.isContentEditable) return
+  if (e.metaKey || e.ctrlKey || e.altKey || e.target.isContentEditable || e.target.localName === 'input') return
   if (shown.key?.(e.key)) e.preventDefault()
 })
 let timer
 addEventListener('scroll', () => {
   document.documentElement.classList.toggle('scrolled', scrollY > 0)
   clearTimeout(timer)
-  timer = setTimeout(keepPlace, 150)
+  timer = setTimeout(() => { keepPlace(); hold() }, 150)
+})
+// With another text size or window width, the part being read stays at the top of the window.
+let anchor
+function hold() {
+  const node = [...document.querySelectorAll('.ProseMirror > *, .cell, .row')].find(n => n.getBoundingClientRect().bottom > 1)
+  const box = node?.getBoundingClientRect()
+  anchor = scrollY > 0 && node ? { node, part: box.top / box.height } : null
+}
+addEventListener('resize', () => {
+  if (!anchor?.node.isConnected) return
+  const box = anchor.node.getBoundingClientRect()
+  scrollBy(0, box.top - anchor.part * box.height)
 })
 // Before another app is used, everything is on disk.
 addEventListener('blur', () => shown.save?.())
@@ -141,6 +187,18 @@ globalThis.wiki = {
   go: app.go,
   open: app.open,
   arrow: name => shown.key?.(name),
+  menu: path => native('menu', path),
+  newPage: pages.newPage,
+  rename: pages.rename,
+  moveTo: pages.moveTo,
+  trash: pages.trash,
+  /** Search in this page, in all pages, or for a file by its name. */
+  find(what) {
+    if (what === 'all') { if (here().startsWith('/Search')) shown.start(); else app.go('/Search') }
+    else if (what === 'open') quickOpen(files, app.open)
+    else if (what === 'page') finder.open()
+    else finder.step(what === 'next' ? 1 : -1)
+  },
   format(name) { if (name === 'link') bar.askLink(); else if (editor()?.editable) editor().format(name) },
   changed,
   /** Saves everything. Returns the pages for which that wasn't possible. */

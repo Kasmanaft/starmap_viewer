@@ -7,8 +7,8 @@ pub struct Place { pub root: str, pub backups: str }
 /// The file on disk is not the version that was opened. It was changed, moved or deleted.
 pub struct ChangedOnDisk { pub path: str }
 
-/// The app only ever writes pages.
-pub struct NotAPage { pub path: str }
+/// The app writes pages, pictures that were added to `Reference`, and preview pictures. Nothing else.
+pub struct Refused { pub path: str }
 
 /// Backups older than this many days are removed.
 pub const KEEP_DAYS: i64 = 30
@@ -39,15 +39,15 @@ priv const SWAP: u32 = 2
 /// Fails if there already is a file with the new name.
 priv const EXCLUSIVE: u32 = 4
 
-fn page_file(p: Place, path: str) -> str fails { NotAPage } {
+fn page_file(p: Place, path: str) -> str fails { Refused } {
     if path.starts_with("/Pages/") && path.ends_with(".md") {
         if file_for(p.root, path) is .Some(file) { return file }
     }
-    fail NotAPage { path: path.clone() }
+    fail Refused { path: path.clone() }
 }
 
 /// Replaces a page, but only if the file still holds `opened`. The first change of the day makes a backup.
-pub fn save(p: Place, path: str, opened: str, text: str) needs { std.sys.Fs, std.sys.Clock, Swap } fails { std.sys.IoError, std.Malformed, ChangedOnDisk, NotAPage } {
+pub fn save(p: Place, path: str, opened: str, text: str) needs { std.sys.Fs, std.sys.Clock, Swap } fails { std.sys.IoError, std.Malformed, ChangedOnDisk, Refused } {
     let file = page_file(p, path)?
     if !std.sys.Fs.exists(file)? || std.sys.Fs.read_text(file)? != opened { fail ChangedOnDisk { path: path.clone() } }
     if text == opened { return }
@@ -67,31 +67,34 @@ pub fn save(p: Place, path: str, opened: str, text: str) needs { std.sys.Fs, std
 }
 
 /// Makes a page that doesn't exist yet.
-pub fn create(p: Place, path: str, text: str) needs { std.sys.Fs, Swap } fails { std.sys.IoError, ChangedOnDisk, NotAPage } {
+pub fn create(p: Place, path: str, text: str) needs { std.sys.Fs, Swap } fails { std.sys.IoError, Refused, Taken } {
     let file = page_file(p, path)?
     std.sys.Fs.make_dir_all(folder_of(file))?
     let next = beside(file)
     defer { let _ = (try std.sys.Fs.remove_tree(next)).ok() }
     std.sys.write_text(next, text)?
-    try { Swap.rename(next, file, EXCLUSIVE)? } catch {
-        std.sys.IoError { kind: .Exists, .. } => fail ChangedOnDisk { path: path.clone() }
-        _ => ?
-    }
+    rename_free(next, file, path)?
 }
 
 /// Puts a version that is about to be given up beside the backups, with the time in its name.
-pub fn keep_aside(p: Place, path: str, text: str) needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError, NotAPage } {
+pub fn keep_aside(p: Place, path: str, text: str) needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError, Refused } {
     let _ = page_file(p, path)?
-    let now = std.time.local(std.sys.Clock.wall())?
-    let base = "${p.backups}/${std.time.format_date(now.date)}${path[..path.len() - ".md".len()]} ${std.time.format_civil(now, "%H.%M.%S")}"
-    let to = "$base.md"
-    let n: u64 = 2
-    while std.sys.Fs.exists(to)? {
-        to = "$base $n.md"
-        n = n + 1
-    }
+    let to = aside_name(p, path[..path.len() - ".md".len()], ".md")?
     std.sys.Fs.make_dir_all(folder_of(to))?
     std.sys.write_text(to, text)?
+}
+
+/// A free name in today's backup folder, with the time in it.
+fn aside_name(p: Place, path: str, ending: str) -> str needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+    let now = std.time.local(std.sys.Clock.wall())?
+    let base = "${p.backups}/${std.time.format_date(now.date)}$path ${std.time.format_civil(now, "%H.%M.%S")}"
+    let to = "$base$ending"
+    let n: u64 = 2
+    while std.sys.Fs.exists(to)? {
+        to = "$base $n$ending"
+        n = n + 1
+    }
+    to
 }
 
 fn back_up(p: Place, path: str, text: str) needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {

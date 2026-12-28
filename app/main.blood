@@ -13,18 +13,26 @@ extern service Web {
     fn news(sidebar: u32) -> u32 = "web_news"
     fn watch(folder: [u8]) = "web_watch"
     fn finish() = "web_finish"
+    fn wants_menu() -> u32 = "web_wants_menu"
+    fn menu(path: [u8]) = "web_menu"
     fn resources(mut into: [u8]) -> u64 = "web_resources"
     fn is_dark() -> u32 = "web_is_dark"
     fn accent() -> u32 = "web_accent"
+    fn text_size() -> i32 = "web_text_size"
+    fn can_resize(by: i32) -> u32 = "web_can_resize"
+    fn resize(by: i32) = "web_resize"
+    fn opposite() -> u32 = "web_opposite"
+    fn switch_theme() = "web_switch_theme"
 }
 
 priv const SIDEBAR_W: f32 = 220.0
 priv const TOOLBAR_H: f32 = 52.0
 priv const PAGE_SLOT: u32 = 1
 priv const HOME: str = "/Pages/Home.md"
+priv const SEARCH: str = "/Search"
 
 @derive(Copy, Eq)
-enum Msg { Open(u64), Step(i32), ToggleSidebar, News }
+enum Msg { Open(u64), Step(i32), Resize(i32), Search, SwitchTheme, ToggleSidebar, News }
 
 /// A row in the sidebar. A group's name has no path.
 struct Item {
@@ -42,6 +50,12 @@ struct State {
     sidebar: bool = true
     dark: bool = false
     accent: u32 = 0
+    /// True while the window is light in a dark system, or the other way around.
+    opposite: bool = false
+    /// The text size in percent.
+    size: i32 = 100
+    can_shrink: bool = true
+    can_grow: bool = true
     /// The layout changed, so the web view has to move after the next frame.
     settle: bool = true
 }
@@ -65,6 +79,10 @@ fn place() -> core.Place needs { std.sys.Env } {
 fn answer(path: str, task: u64) needs { std.sys.Fs, std.sys.Env, Web } fails { std.sys.IoError, std.Malformed } {
     if path == "/library.json" {
         Web.reply(task, "application/json", std.json.encode(core.library(root())?), 200)
+        return
+    }
+    if path.starts_with("/search/") {
+        Web.reply(task, "application/json", std.json.encode(core.search(root(), path["/search/".len()..])?), 200)
         return
     }
     let small = path.starts_with("/thumb/")
@@ -110,8 +128,13 @@ pub fn on_file(path: [u8], mut into: [u8]) -> u64 {
 const SAVE: i32 = 0
 const CREATE: i32 = 1
 const KEEP_ASIDE: i32 = 2
+/// `text` is the new path.
+const MOVE: i32 = 3
+/// A page with only its title.
+const NEW: i32 = 4
 
-/// Returns 0 once it is written, 1 if the file on disk is not the one that was opened, 2 on any other failure.
+/// Returns 0 once it is done, 1 if the file on disk is not the one that was opened or the name is
+/// taken, 2 on any other failure, and 3 if a page moved but a link to it still has the old name.
 @export("wiki_write")
 pub fn on_write(how: i32, path: [u8], opened: [u8], text: [u8]) -> i32 {
     provide { std.sys.Host, core.Renamex, core.SystemSwap } {
@@ -122,6 +145,8 @@ pub fn on_write(how: i32, path: [u8], opened: [u8], text: [u8]) -> i32 {
                 SAVE => core.save(place(), page, std.bytes.to_str(opened)?, new)?
                 CREATE => core.create(place(), page, new)?
                 KEEP_ASIDE => core.keep_aside(place(), page, new)?
+                MOVE => { if !core.move_page(place(), page, new)?.is_empty() { return 3 } }
+                NEW => core.create(place(), page, "# ${core.plain(core.name_of(page))}\n")?
                 _ => return 2
             }
             0
@@ -131,8 +156,36 @@ pub fn on_write(how: i32, path: [u8], opened: [u8], text: [u8]) -> i32 {
                 std.sys.Stdio.eprintln("cannot write $file")
                 2
             }
-            core.NotAPage { .. } | std.Malformed { .. } => 2
+            core.Refused { .. } | std.Malformed { .. } => 2
+            core.Taken { .. } => 1
         }
+    }
+}
+
+/// Adds a picture to `Reference` (0) or sets the preview picture of a model (1). Writes the path of
+/// the picture into `into` and returns its length, or 0 if that isn't possible.
+@export("wiki_add")
+pub fn on_add(how: i32, name: [u8], data: [u8], mut into: [u8]) -> u64 {
+    provide { std.sys.Host, core.Renamex, core.SystemSwap } {
+        let done = try {
+            let what = std.bytes.to_str(name)?
+            if how == 0 { core.add_picture(place(), what, std.slice.to_vec(data))? } else {
+                core.set_preview(place(), what, std.slice.to_vec(data))?
+                what
+            }
+        } catch {
+            std.sys.IoError { path: file, .. } => {
+                std.sys.Stdio.eprintln("cannot write $file")
+                ""
+            }
+            core.Refused { .. } | core.Taken { .. } | std.Malformed { .. } => {
+                std.sys.Stdio.eprintln("this picture can't be added")
+                ""
+            }
+        }
+        if done.len() > into.len { return 0 }
+        for i in 0..done.len() { into[i] = done.byte(i) }
+        done.len()
     }
 }
 
@@ -162,6 +215,7 @@ fn sidebar(files: Vec<core.File>) -> Vec<Item> {
 /// The page or the picture that is open, or the name of the list.
 fn title_of(s: State) -> str {
     for i in s.items { if i.path == s.at { return i.name.clone() } }
+    if s.at.starts_with(SEARCH) { return "Search" }
     core.name_of(s.at)
 }
 
@@ -179,7 +233,16 @@ fn refresh(mut s: State) needs { Web } {
     s.can_forward = Web.can_step(1) == 1
     s.dark = Web.is_dark() == 1
     s.accent = Web.accent()
+    s.opposite = Web.opposite() == 1
+    s.size = Web.text_size()
+    s.can_shrink = Web.can_resize(-1) == 1
+    s.can_grow = Web.can_resize(1) == 1
 }
+
+/// The sidebar and the title grow with the text, but only a little.
+fn growth(s: State) -> f32 { if s.size <= 100 { 1.0 } else if s.size >= 125 { 1.25 } else { s.size.to_f32() / 100.0 } }
+
+fn sidebar_width(s: State) -> f32 { SIDEBAR_W * growth(s) }
 
 /// Black or white text and shading on the see-through sidebar. White comes out brighter there than
 /// its alpha says, so it needs less.
@@ -193,23 +256,33 @@ fn tone(dark: bool, alpha: f32) -> ui.Color {
     ui.Color.from_rgb(level.to_u32() * 0x010101, 1.0)
 }
 
-/// A button in the toolbar. `on` is false when there is nowhere to go.
-priv fn icon_button(mut v: ui.View<Msg>, paint: (bool, f32) -> ui.Color, dark: bool, symbol: str, label: str, msg: Msg, on: bool) {
+/// A button in the toolbar is off when it can't do anything now, and set while its choice is active.
+@derive(Copy, Eq)
+enum Mode { Off, Ready, Set }
+
+fn ready(can: bool) -> Mode { if can { .Ready } else { .Off } }
+
+priv fn icon_button(mut v: ui.View<Msg>, paint: (bool, f32) -> ui.Color, dark: bool, symbol: str, size: f32, label: str, msg: Msg, mode: Mode) {
+    let on = mode != .Off
     let live = ui.Style { radius: 6.0, hover_bg: .Some(paint(dark, 0.06)), pressed_bg: .Some(paint(dark, 0.12)) }
-    let style = v.style(if on { live } else { ui.Style { radius: 6.0 } })
+    let style = v.style(match mode {
+        .Off => ui.Style { radius: 6.0 }
+        .Ready => live
+        .Set => ui.Style { bg: .Some(paint(dark, 0.09)), ..live }
+    })
     v.row(symbol, ui.Box { w: .Fixed(30.0), h: .Fixed(28.0), align: .Center, justify: .Center, style }) { mut v =>
         if on {
             v.on_click(msg)
             v.describe_click_label(label)
         }
-        v.system_symbol("icon", symbol, 22.0, 15.0, 0, .Color { color: paint(dark, if on { 0.6 } else { 0.2 }) })
+        v.system_symbol("icon", symbol, 24.0, size, 0, .Color { color: paint(dark, if on { 0.6 } else { 0.2 }) })
     }
 }
 
 fn draw(s: State, mut v: ui.View<Msg>) {
-    let text = v.style(ui.Style { font: ui.Font.sized(13.0, ui.FACE_REGULAR), color: .Some(ink(s.dark, 0.85)) })
-    let header = v.style(ui.Style { font: ui.Font.sized(11.0, ui.FACE_SEMIBOLD), color: .Some(ink(s.dark, 0.5)), pad: ui.Insets { left: 8.0, top: 14.0, right: 8.0, bottom: 4.0 } })
-    let title = v.style(ui.Style { font: ui.Font.sized(15.0, ui.FACE_SEMIBOLD), color: .Some(tone(s.dark, 0.88)) })
+    let text = v.style(ui.Style { font: ui.Font.sized(13.0 * growth(s), ui.FACE_REGULAR), color: .Some(ink(s.dark, 0.85)) })
+    let header = v.style(ui.Style { font: ui.Font.sized(11.0 * growth(s), ui.FACE_SEMIBOLD), color: .Some(ink(s.dark, 0.5)), pad: ui.Insets { left: 8.0, top: 14.0, right: 8.0, bottom: 4.0 } })
+    let title = v.style(ui.Style { font: ui.Font.sized(15.0 * growth(s), ui.FACE_SEMIBOLD), color: .Some(tone(s.dark, 0.88)) })
     let tint = ui.IconTint.Color { color: ui.Color.from_rgb(s.accent, 1.0) }
     let row = ui.Style { radius: 6.0, pad: ui.Insets.xy(8.0, 0.0) }
     let plain = v.style(row)
@@ -218,18 +291,18 @@ fn draw(s: State, mut v: ui.View<Msg>) {
     let paper = v.style(ui.Style { bg: .Some(tone(s.dark, 0.0)) })
     v.row("window", ui.Box { h: .Fill }) { mut v =>
         if s.sidebar {
-            v.col("sidebar", ui.Box { w: .Fixed(SIDEBAR_W), h: .Fill }) { mut v =>
+            v.col("sidebar", ui.Box { w: .Fixed(sidebar_width(s)), h: .Fill }) { mut v =>
                 v.row("top", ui.Box { h: .Fixed(TOOLBAR_H), align: .Center, justify: .End, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
-                    icon_button(mut v, ink, s.dark, "sidebar.leading", "Hide Sidebar", .ToggleSidebar, true)
+                    icon_button(mut v, ink, s.dark, "sidebar.leading", 15.0, "Hide Sidebar", .ToggleSidebar, .Ready)
                 }
                 v.scroll("list", ui.Box { h: .Fill, pad: ui.Insets { left: 10.0, top: 0.0, right: 10.0, bottom: 10.0 } }) { mut v =>
                     for i in 0..s.items.len() {
                         if s.items[i].path == "" {
                             v.text("h$i", s.items[i].name, header)
                         } else {
-                            v.row_ix(i, ui.Box { h: .Fixed(28.0), align: .Center, gap: 6.0, style: if is_open(s.items[i], s.at) { chosen } else { plain } }) { mut v =>
+                            v.row_ix(i, ui.Box { h: .Fixed(28.0 * growth(s)), align: .Center, gap: 6.0, style: if is_open(s.items[i], s.at) { chosen } else { plain } }) { mut v =>
                                 v.on_click(.Open(i))
-                                v.system_symbol("icon", s.items[i].icon, 18.0, 13.0, 0, tint)
+                                v.system_symbol("icon", s.items[i].icon, 18.0 * growth(s), 13.0 * growth(s), 0, tint)
                                 v.text("name", s.items[i].name, text)
                             }
                         }
@@ -239,11 +312,17 @@ fn draw(s: State, mut v: ui.View<Msg>) {
         }
         v.col("content", ui.Box { h: .Fill, style: paper }) { mut v =>
             v.row("toolbar", ui.Box { h: .Fixed(TOOLBAR_H), align: .Center, gap: 2.0, pad: ui.Insets { left: if s.sidebar { 14.0 } else { 90.0 }, top: 0.0, right: 14.0, bottom: 0.0 } }) { mut v =>
-                if !s.sidebar { icon_button(mut v, tone, s.dark, "sidebar.leading", "Show Sidebar", .ToggleSidebar, true) }
-                icon_button(mut v, tone, s.dark, "chevron.left", "Back", .Step(-1), s.can_back)
-                icon_button(mut v, tone, s.dark, "chevron.right", "Forward", .Step(1), s.can_forward)
+                if !s.sidebar { icon_button(mut v, tone, s.dark, "sidebar.leading", 15.0, "Show Sidebar", .ToggleSidebar, .Ready) }
+                icon_button(mut v, tone, s.dark, "chevron.left", 15.0, "Back", .Step(-1), ready(s.can_back))
+                icon_button(mut v, tone, s.dark, "chevron.right", 15.0, "Forward", .Step(1), ready(s.can_forward))
                 v.spacer("gap", .Fixed(8.0), .Fixed(1.0))
                 v.text("title", title_of(s), title)
+                v.spacer("push", .Fill, .Fixed(1.0))
+                icon_button(mut v, tone, s.dark, "magnifyingglass", 16.0, "Search", .Search, if s.at.starts_with(SEARCH) { .Set } else { .Ready })
+                icon_button(mut v, tone, s.dark, "textformat.size.smaller", 22.0, "Make Text Smaller", .Resize(-1), ready(s.can_shrink))
+                icon_button(mut v, tone, s.dark, "textformat.size.larger", 23.0, "Make Text Bigger", .Resize(1), ready(s.can_grow))
+                let theme = if s.opposite { "Use System Appearance" } else if s.dark { "Use Light Appearance" } else { "Use Dark Appearance" }
+                icon_button(mut v, tone, s.dark, "circle.lefthalf.filled", 16.0, theme, .SwitchTheme, if s.opposite { .Set } else { .Ready })
             }
             v.surface("page", PAGE_SLOT, .Fill, .Fill)
         }
@@ -255,8 +334,13 @@ const FOLDER_CHANGED: u32 = 2
 
 fn on(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) needs { Web, std.sys.Fs, std.sys.Env } {
     match msg {
-        .Open(i) => Web.show(s.items[i].path)
+        .Open(i) => {
+            if Web.wants_menu() == 0 { Web.show(s.items[i].path) } else if s.items[i].path.starts_with("/Pages/") { Web.menu(s.items[i].path) }
+        }
+        .Search => Web.show(SEARCH)
         .Step(by) => Web.step(by)
+        .Resize(by) => Web.resize(by)
+        .SwitchTheme => Web.switch_theme()
         .ToggleSidebar => { s.sidebar = !s.sidebar }
         .News => {
             let news = Web.news(if s.sidebar { 1 } else { 0 })
@@ -286,7 +370,7 @@ pub fn main() -> u8 {
                     kind: .Standard {
                         initial_size: ui.app.Size { w: 1080.0, h: 760.0 }
                         min: .Some(ui.app.Size { w: 640.0, h: 400.0 })
-                        toolbar: .Unified { sidebar_w: if s.sidebar { SIDEBAR_W } else { 0.0 } }
+                        toolbar: .Unified { sidebar_w: if s.sidebar { sidebar_width(s) } else { 0.0 } }
                     }
                     theme: if s.dark { .Dark } else { .Light }
                 })

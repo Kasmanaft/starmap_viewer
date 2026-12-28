@@ -24,10 +24,11 @@ focus: window
 
 [["missing page","“Nowhere” doesn’t exist"],["outside","“secret” doesn’t exist"]]
 [1920]
+["/Pages/Nowhere.md","“Nowhere” doesn’t existCreate Page"]
 would open https://example.com/ in the browser
 would open /Models/no-preview.blend with Blender.app
 "/Pages/Gaps.md"
 "listening"
 ["/Plans/nosy.html","network blocked, files blocked, app blocked, save blocked, page blocked"]
 
-"“Gone” doesn’t exist"
+"“Gone” doesn’t existCreate Page"

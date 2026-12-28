@@ -92,8 +92,8 @@ test "only pages can be written" {
         defer std.test.TempDir.close_quiet(move dir)
         let p = place(dir, "One.\n")?
         for path in ["/Models/scout.blend", "/Pictures/a.png", "/Pages/../x.md", "/Pages/.hidden.md", "/AGENTS.md"] {
-            let refused = try { save(p, path, "", "x")?; false } catch { NotAPage { .. } => true, _ => ? }
-            let again = try { create(p, path, "x")?; false } catch { NotAPage { .. } => true, _ => ? }
+            let refused = try { save(p, path, "", "x")?; false } catch { Refused { .. } => true, _ => ? }
+            let again = try { create(p, path, "x")?; false } catch { Refused { .. } => true, _ => ? }
             assert refused && again
         }
     }
@@ -104,7 +104,7 @@ test "a new page never replaces an existing one" {
         let dir = std.test.TempDir.with_prefix("starmap")?
         defer std.test.TempDir.close_quiet(move dir)
         let p = place(dir, "One.\n")?
-        let refused = try { create(p, SCOUT, "Two.\n")?; false } catch { ChangedOnDisk { .. } => true, _ => ? }
+        let refused = try { create(p, SCOUT, "Two.\n")?; false } catch { Taken { .. } => true, _ => ? }
         assert refused && std.sys.Fs.read_text("${p.root}$SCOUT")? == "One.\n"
         create(p, "/Pages/New/Lander.md", "New.\n")?
         assert std.sys.Fs.read_text("${p.root}/Pages/New/Lander.md")? == "New.\n"

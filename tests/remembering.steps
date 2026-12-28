@@ -1,0 +1,5 @@
+wait 0.3
+js [window.w = innerWidth, matchMedia('(prefers-color-scheme: dark)').matches === window.matchMedia('(prefers-color-scheme: light)').matches]
+menu Make Text Normal Size
+wait 0.3
+js [innerWidth, innerWidth > w]

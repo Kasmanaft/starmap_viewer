@@ -2,10 +2,11 @@ import { Editor, defaultValueCtx, editorViewCtx, editorViewOptionsCtx, parserCtx
 import { commonmark, imageSchema, remarkPreserveEmptyLinePlugin, syncHeadingIdPlugin } from '@milkdown/kit/preset/commonmark'
 import { gfm, taskCheckboxPlugin } from '@milkdown/kit/preset/gfm'
 import { history } from '@milkdown/kit/plugin/history'
-import { Plugin } from '@milkdown/kit/prose/state'
+import { Plugin, TextSelection } from '@milkdown/kit/prose/state'
 import { Decoration, DecorationSet } from '@milkdown/kit/prose/view'
 import { $prose, $view } from '@milkdown/kit/utils'
 import { format } from './format.js'
+import { incoming, linkShortcut } from './insert.js'
 import { keeper, splitFrontMatter } from './keep.js'
 import { encode, nameOf, resolve } from './links.js'
 
@@ -47,20 +48,20 @@ const missingLinks = (from, exists) => $prose(() => new Plugin({
 const quiet = new Set([remarkPreserveEmptyLinePlugin, syncHeadingIdPlugin].flat())
 
 /**
- * Shows Markdown in `root`. `from` is the page's own path, for its links and pictures. `onEdit` is
- * called after every change.
+ * Shows Markdown in `root`. `from` is the page's own path, for its links and pictures. `files` returns
+ * everything in the folder, `bringIn` copies dropped files, and `onEdit` is called after every change.
  */
-export async function open(root, source, { from = '/Pages/Page.md', exists = () => true, onEdit = () => {} } = {}) {
-  let editable = true
+export async function open(root, source, { from = '/Pages/Page.md', exists = () => true, files = () => [], bringIn = async () => [], onEdit = () => {} } = {}) {
+  let editable = true, locked = false
   const edits = $prose(() => new Plugin({ view: () => ({ update: (view, was) => { if (view.state.doc !== was.doc) onEdit() } }) }))
   const editor = await Editor.make()
     .config(ctx => {
       ctx.set(rootCtx, root)
       ctx.set(defaultValueCtx, splitFrontMatter(source)[1])
-      ctx.set(editorViewOptionsCtx, { editable: () => editable, attributes: { spellcheck: 'true' } })
+      ctx.set(editorViewOptionsCtx, { editable: () => editable && !locked, attributes: { spellcheck: 'true' } })
       ctx.update(remarkStringifyOptionsCtx, o => ({ ...o, bullet: '-', rule: '-', emphasis: '*', strong: '*', listItemIndent: 'one' }))
     })
-    .use([...commonmark, ...gfm].flat().filter(p => !quiet.has(p))).use(history).use(taskCheckboxPlugin).use(picture(from)).use(missingLinks(from, exists)).use(edits)
+    .use([...commonmark, ...gfm].flat().filter(p => !quiet.has(p))).use(history).use(taskCheckboxPlugin).use(picture(from)).use(missingLinks(from, exists)).use(linkShortcut(from, files)).use(incoming(from, files, bringIn)).use(edits)
     .create()
   const { ctx } = editor
   const view = ctx.get(editorViewCtx)
@@ -83,7 +84,19 @@ export async function open(root, source, { from = '/Pages/Page.md', exists = () 
   return {
     view,
     markdown,
-    get editable() { return editable },
+    get editable() { return editable && !locked },
+    /** Nothing can be typed until the returned function is called. */
+    lock() {
+      locked = true
+      view.setProps({})
+      return () => { locked = false; view.setProps({}) }
+    },
+    /** Puts the cursor on a new line at the end. The line is only written once there is text in it. */
+    start() {
+      const end = view.state.doc.content.size, tr = view.state.tr.insert(end, view.state.schema.nodes.paragraph.create())
+      view.dispatch(tr.setSelection(TextSelection.create(tr.doc, end + 1)).setMeta('addToHistory', false))
+      view.focus()
+    },
     plain: () => front + serialize(view.state.doc),
     /** Shows a newer version from disk. The cursor and everything that is the same stay in place. */
     update(text) {

@@ -1,0 +1,280 @@
+/// Making, renaming and moving pages, and adding pictures. A page that moves takes its links along.
+namespace core
+
+/// Something already has this name.
+pub struct Taken { pub path: str }
+
+/// Where the address of a link stands in the text of a page.
+@derive(Copy)
+struct Spot { start: u64, end: u64 }
+
+/// The start and end of everything in a page that isn't a link definition, and of its links.
+struct Layout {
+    spots: Vec<Spot>
+    blocks: Vec<Spot>
+    /// The text of the first heading.
+    title: Option<Spot>
+}
+
+fn layout(text: str) -> Layout {
+    let l = Layout { spots: [], blocks: [], title: .None }
+    md.parse_events(text, .Gfm) { batch, mut inlines =>
+        for i in 0..batch.events.len {
+            let whole = batch.sources[i]
+            match batch.events[i] {
+                .Heading { text: span, level } => {
+                    let at = batch.source_span(span)
+                    if l.title is .None && level == 1 { l.title = .Some(Spot { start: at.start, end: at.end }) }
+                    find_links(mut inlines, span.slice(batch.text), false, text, at.start, at.end, mut l.spots)
+                    l.blocks.push(Spot { start: whole.start, end: whole.end })
+                }
+                .Para { text: span, .. } => {
+                    let at = batch.source_span(span)
+                    find_links(mut inlines, span.slice(batch.text), false, text, at.start, at.end, mut l.spots)
+                    l.blocks.push(Spot { start: whole.start, end: whole.end })
+                }
+                .Table { text: span, .. } => {
+                    let at = batch.source_span(span)
+                    let cells: Vec<md.Span> = []
+                    let from = at.start
+                    for line in text_of(span.slice(batch.text)).split("\n") {
+                        md.split_table_row(line, mut cells)
+                        for cell in cells { from = find_links(mut inlines, cell.slice(line), true, text, from, at.end, mut l.spots) }
+                    }
+                    l.blocks.push(Spot { start: whole.start, end: whole.end })
+                }
+                .Code { .. } | .Raw { .. } => l.blocks.push(Spot { start: whole.start, end: whole.end })
+                _ => ()
+            }
+        }
+    }
+    find_definitions(text, mut l)
+    l
+}
+
+/// Finds the address of every link in one block, in order. Returns where the search stopped.
+fn find_links(mut inlines: md.Inlines, part: [u8], cell: bool, text: str, start: u64, end: u64, mut spots: Vec<Spot>) -> u64 {
+    let walk = Walk { at: start, open: [] }
+    if cell { inlines.parse_cell(part) { ev => see(ev, text, end, mut walk, mut spots) } } else { inlines.parse(part) { ev => see(ev, text, end, mut walk, mut spots) } }
+    walk.at
+}
+
+/// How far the search has come, and the addresses of the links it is inside of.
+struct Walk { at: u64, open: Vec<str> }
+
+fn see(ev: md.Inline, text: str, end: u64, mut walk: Walk, mut spots: Vec<Spot>) {
+    match ev {
+        // An address inside code is not a link.
+        .Code { text: code } => { if std.text.find_sub_in(text, walk.at, end, text_of(code)) is .Some(n) { walk.at = n + code.len } }
+        .Link { dest, .. } | .Image { dest, .. } => walk.open.push(text_of(dest))
+        .EndLink | .EndImage => {
+            let dest = (try walk.open.pop()).ok() ?? ""
+            let from = walk.at
+            while dest != "" {
+                let .Some(n) = std.text.find_sub_in(text, from, end, "](") else { break }
+                from = n + 2
+                while from < end && (text.byte(from) == ' ' || text.byte(from) == 10 || text.byte(from) == '<') { from = from + 1 }
+                if text[from..end].starts_with(dest) {
+                    spots.push(Spot { start: from, end: from + dest.len() })
+                    walk.at = from + dest.len()
+                    break
+                }
+            }
+        }
+        _ => ()
+    }
+}
+
+/// Link definitions, such as `[gate]: Star%20gates.md`, are the lines between the blocks.
+fn find_definitions(text: str, mut l: Layout) {
+    let start: u64 = 0
+    for line in text.split("\n") {
+        let here = start
+        start = start + line.len() + 1
+        if !line.trim().starts_with("[") { continue }
+        let inside = false
+        for b in l.blocks { if here < b.end && here + line.len() > b.start { inside = true } }
+        if inside { continue }
+        let .Some(colon) = std.text.find_sub_in(line, 0, line.len(), "]:") else { continue }
+        let from = colon + 2
+        while from < line.len() && (line.byte(from) == ' ' || line.byte(from) == '<') { from = from + 1 }
+        let to = from
+        while to < line.len() && line.byte(to) != ' ' && line.byte(to) != '>' && line.byte(to) != 13 { to = to + 1 }
+        if to > from { l.spots.push(Spot { start: here + from, end: here + to }) }
+    }
+}
+
+/// The address of `to` for a link in the page `from`, such as `../Technology/Star%20gates.md`.
+pub fn relative(from: str, to: str) -> str {
+    let a = from.split("/")
+    let b = to.split("/")
+    let same: u64 = 0
+    while same + 1 < a.len() && same + 1 < b.len() && a[same] == b[same] { same = same + 1 }
+    let out = ""
+    for _ in same + 1..a.len() { out.push("../") }
+    for i in same..b.len() {
+        if i > same { out.push("/") }
+        escape_address(b[i], mut out)
+    }
+    out
+}
+
+const HEX: str = "0123456789ABCDEF"
+
+fn escape_address(name: str, mut out: str) {
+    for i in 0..name.len() {
+        let c = name.byte(i)
+        let plain = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.' || c == '~'
+        if plain { out.push(name[i..i + 1]) } else {
+            let high = (c / 16).to_u64()
+            let low = (c % 16).to_u64()
+            out.push("%${HEX[high..high + 1]}${HEX[low..low + 1]}")
+        }
+    }
+}
+
+/// Text that Markdown shows exactly as it is.
+pub fn plain(name: str) -> str {
+    let out = ""
+    let done: u64 = 0
+    for i in 0..name.len() {
+        let c = name.byte(i)
+        if c == 92 || c == '*' || c == '_' || c == '[' || c == ']' || c == '`' || c == '<' {
+            out.push(name[done..i])
+            out.push("\\")
+            done = i
+        }
+    }
+    out.push(name[done..])
+    out
+}
+
+/// The path of a page before and after it moves. Both are the same for a page that stays.
+pub struct Move {
+    pub from: str
+    pub to: str
+}
+
+/// The text of a page after `moved`, with every link in it still leading to the same file. The page
+/// itself was at `was` and is now at `page`.
+pub fn relinked(text: str, was: str, page: str, moved: Move) -> str {
+    let l = layout(text)
+    let old = plain(name_of(moved.from))
+    let new = plain(name_of(moved.to))
+    let changes: Vec<(u64, u64, str)> = []
+    for s in l.spots {
+        let link = text[s.start..s.end].clone()
+        let .Some(goal) = target(was, link) else { continue }
+        let there: str = if goal == moved.from { moved.to } else { goal }
+        if target(page, link) is .Some(already) { if already == there { continue } }
+        let bare = link.split("#")[0].split("?")[0].len()
+        changes.push((s.start, s.end, "${relative(page, there)}${link[bare..]}"))
+        // A link that shows the name of the page shows its new name.
+        if goal != moved.from || old == new { continue }
+        for middle in ["](", "](<"] {
+            let shown = "[$old$middle"
+            if text[..s.start].ends_with(shown) { changes.push((s.start - shown.len() + 1, s.start - middle.len(), new.clone())) }
+        }
+    }
+    if was == moved.from && old != new {
+        if l.title is .Some(t) { if text[t.start..t.end] == old { changes.push((t.start, t.end, new.clone())) } }
+    }
+    changes.sort_by { a, b => a.0.cmp(b.0) }
+    let out = ""
+    let done: u64 = 0
+    for c in changes {
+        if c.0 < done { continue }
+        out.push(text[done..c.0])
+        out.push(c.2)
+        done = c.1
+    }
+    out.push(text[done..])
+    out
+}
+
+/// Renames a page, moves it to another group, or both, and updates every link to it. Returns the
+/// pages in which a link still leads to the old name.
+pub fn move_page(p: Place, from: str, to: str) -> Vec<str> needs { std.sys.Fs, std.sys.Clock, Swap } fails { std.sys.IoError, Refused, Taken } {
+    let old = page_file(p, from)?
+    let new = page_file(p, to)?
+    if from == to { return [] }
+    let pages: Vec<str> = [to.clone()]
+    for f in library(p.root)? { if f.path == from { for page in f.used_by { pages.push(page.clone()) } } }
+    std.sys.Fs.make_dir_all(folder_of(new))?
+    if from.lower() == to.lower() {
+        // Only capital letters change. For macOS, both names are the same file.
+        let between = beside(new)
+        Swap.rename(old, between, EXCLUSIVE)?
+        Swap.rename(between, new, EXCLUSIVE)?
+    } else { rename_free(old, new, to)? }
+    let left: Vec<str> = []
+    let moved = Move { from: from.clone(), to: to.clone() }
+    // The page itself is the first one in the list.
+    for i in 0..pages.len() {
+        let was = if i == 0 { from } else { pages[i] }
+        if !relink(p, was, pages[i], moved) { left.push(pages[i].clone()) }
+    }
+    left
+}
+
+/// Updates the links in one page. An agent may change the page at the same time, so this tries again.
+fn relink(p: Place, was: str, page: str, moved: Move) -> bool needs { std.sys.Fs, std.sys.Clock, Swap } {
+    for _ in 0..20 {
+        let .Some(text) = (try std.sys.Fs.read_text("${p.root}$page")).ok() else { return false }
+        let next = relinked(text, was, page, moved)
+        let again = try { save(p, page, text, next)?; false } catch {
+            ChangedOnDisk { .. } => true
+            Refused { .. } | std.Malformed { .. } | std.sys.IoError { .. } => return false
+        }
+        if again { continue }
+        for link in links(next) { if target(page, link) is .Some(goal) { if goal == moved.from { return false } } }
+        return true
+    }
+    false
+}
+
+/// Gives a file its new name, unless something already has it.
+fn rename_free(old: str, new: str, path: str) needs { Swap } fails { std.sys.IoError, Taken } {
+    try { Swap.rename(old, new, EXCLUSIVE)? } catch {
+        std.sys.IoError { kind: .Exists, .. } => fail Taken { path: path.clone() }
+        _ => ?
+    }
+}
+
+/// Copies a picture from elsewhere into `Reference` and returns its path there. The same picture is only added once.
+pub fn add_picture(p: Place, name: str, bytes: Vec<u8>) -> str needs { std.sys.Fs, Swap } fails { std.sys.IoError, Refused, Taken } {
+    let ending = name[name_of(name).len()..].clone()
+    let path = "/Reference/$name"
+    if !belongs("Reference", name) || name.contains("/") || file_for(p.root, path) is .None { fail Refused { path: move path } }
+    let n: u64 = 2
+    while std.sys.Fs.exists("${p.root}$path")? {
+        if std.sys.Fs.read("${p.root}$path")? == bytes { return path }
+        path = "/Reference/${name_of(name)} $n$ending"
+        n = n + 1
+    }
+    std.sys.Fs.make_dir_all("${p.root}/Reference")?
+    let next = beside("${p.root}$path")
+    defer { let _ = (try std.sys.Fs.remove_tree(next)).ok() }
+    std.sys.Fs.write(next, bytes)?
+    rename_free(next, "${p.root}$path", path)?
+    path
+}
+
+/// Sets the picture that shows what a model looks like. The one before goes to the backups.
+pub fn set_preview(p: Place, model: str, png: Vec<u8>) needs { std.sys.Fs, std.sys.Clock, Swap } fails { std.sys.IoError, Refused } {
+    let known = file_for(p.root, model) is .Some(_) && model.starts_with("/Models/") && model.lower().ends_with(".blend")
+    if !known || !std.sys.Fs.exists("${p.root}$model")? { fail Refused { path: model.clone() } }
+    let file = "${p.root}/Models/Previews/${name_of(model)}.png"
+    if std.sys.Fs.exists(file)? {
+        let was = std.sys.Fs.read(file)?
+        if was == png { return }
+        let to = aside_name(p, "/Models/Previews/${name_of(model)}", ".png")?
+        std.sys.Fs.make_dir_all(folder_of(to))?
+        std.sys.Fs.write(to, was)?
+    }
+    std.sys.Fs.make_dir_all(folder_of(file))?
+    let next = beside(file)
+    defer { let _ = (try std.sys.Fs.remove_tree(next)).ok() }
+    std.sys.Fs.write(next, png)?
+    Swap.rename(next, file, if std.sys.Fs.exists(file)? { SWAP } else { EXCLUSIVE })?
+}

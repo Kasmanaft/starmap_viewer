@@ -3,7 +3,6 @@
 #import "web_view.h"
 #import <CoreServices/CoreServices.h>
 #import <ImageIO/ImageIO.h>
-#import <Quartz/Quartz.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #include <fcntl.h>
 #include <stdint.h>
@@ -17,36 +16,64 @@ extern void wiki_request(const uint8_t *path, size_t path_len, uint64_t task);
 extern int32_t wiki_write(int32_t how, const uint8_t *path, size_t path_len, const uint8_t *opened, size_t opened_len, const uint8_t *text, size_t text_len);
 extern uint64_t wiki_file(const uint8_t *path, size_t path_len, uint8_t *into, size_t cap);
 
+// Called from Blood and from the menus.
+uint32_t web_is_dark(void);
+uint32_t web_opposite(void);
+uint32_t web_can_resize(int32_t by);
+void web_resize(int32_t by);
+void web_switch_theme(void);
+
 static NSString *Str(const uint8_t *p, size_t n) {
     return [[NSString alloc] initWithBytes:p length:n encoding:NSUTF8StringEncoding] ?: @"";
 }
 
-/// The file on disk for a path such as "/Models/scout-ship.blend", or nil if Blood refuses it.
-static NSURL *FileFor(NSString *path) {
+NSURL *FileFor(NSString *path) {
     NSData *utf8 = [path dataUsingEncoding:NSUTF8StringEncoding];
     uint8_t into[4096];
     uint64_t n = wiki_file(utf8.bytes, utf8.length, into, sizeof into);
     return n ? [NSURL fileURLWithPath:Str(into, n)] : nil;
 }
 
-@interface PageView : WKWebView
-@end
+#pragma mark Settings
 
-@interface Page : NSObject <WKURLSchemeHandler, WKScriptMessageHandlerWithReply, WKNavigationDelegate, NSMenuItemValidation, QLPreviewPanelDataSource, QLPreviewPanelDelegate>
-@property (strong) PageView *web;
-@property (strong) NSMutableDictionary<NSNumber *, id<WKURLSchemeTask>> *tasks;
-@property (strong) NSCache<NSString *, NSData *> *thumbs;
-@property (strong) NSOperationQueue *drawing;
-/// What the menus act on: the selected file, and the file under the pointer while a context menu is
-/// open. "path" is the file, "look" the file Quick Look shows, "link" its Markdown link.
-@property (copy) NSDictionary<NSString *, NSString *> *picked, *pointed;
-@property uint64_t nextTask;
-@property int wake, wakeRead;
-@property BOOL sidebar, sidebarPressed, folderChanged, inTable;
-- (void)addTableCommands:(NSMenu *)menu;
-@end
+/// Where choices are remembered. A test only remembers them if it names its own place for them.
+static NSUserDefaults *Settings(void) {
+    static NSUserDefaults *settings;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        NSString *test = NSProcessInfo.processInfo.environment[@"STARMAP_SETTINGS"];
+        settings = !Testing() ? NSUserDefaults.standardUserDefaults : test ? [[NSUserDefaults alloc] initWithSuiteName:test] : nil;
+    });
+    return settings;
+}
 
-static Page *g_page;
+static BOOL SystemIsDark(void) {
+    NSString *style = CFBridgingRelease(CFPreferencesCopyValue(CFSTR("AppleInterfaceStyle"), kCFPreferencesAnyApplication, kCFPreferencesCurrentUser, kCFPreferencesAnyHost));
+    return [style isEqual:@"Dark"] && ![NSUserDefaults.standardUserDefaults boolForKey:@"NSRequiresAquaSystemAppearance"];
+}
+
+/// The window follows the system, or it is the opposite of it. Once the system changes to the same
+/// appearance, for example in the evening, the window follows it again.
+static void SetAppearance(NSString *wanted) {
+    NSString *system = SystemIsDark() ? @"dark" : @"light";
+    if (![@[ @"dark", @"light" ] containsObject:wanted ?: @""] || [wanted isEqual:system]) wanted = nil;
+    NSApp.appearance = wanted ? [NSAppearance appearanceNamed:[wanted isEqual:@"dark"] ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua] : nil;
+    if (wanted) [Settings() setObject:wanted forKey:@"Appearance"]; else [Settings() removeObjectForKey:@"Appearance"];
+}
+
+/// The text sizes, in percent.
+static const int kSizes[] = { 85, 100, 115, 130, 150, 175, 200 };
+enum { kSizeCount = sizeof kSizes / sizeof *kSizes, kNormalSize = 1 };
+static int g_size = kNormalSize;
+
+Page *g_page;
+
+NSPasteboard *Clipboard(void) { return Testing() ? [NSPasteboard pasteboardWithName:@"starmap-wiki-test"] : NSPasteboard.generalPasteboard; }
+
+void TidyMenu(NSMenu *menu) {
+    for (NSInteger i = menu.numberOfItems - 1; i >= 0; i--)
+        if ([menu itemAtIndex:i].separatorItem && (i == 0 || i == menu.numberOfItems - 1 || [menu itemAtIndex:i - 1].separatorItem)) [menu removeItemAtIndex:i];
+}
 
 @implementation PageView
 
@@ -55,12 +82,7 @@ static Page *g_page;
 - (void)endPreviewPanelControl:(QLPreviewPanel *)p {
     p.dataSource = nil;
     p.delegate = nil;
-    // The keys go back to the page. macOS doesn't do that by itself here.
-    dispatch_async(dispatch_get_main_queue(), ^{
-        if (p.visible) return;
-        [self.window makeKeyWindow];
-        [self.window makeFirstResponder:self];
-    });
+    [g_page takeKeysBack];
 }
 
 // A file gets the same commands as in the menu bar. Everywhere else, only the text commands stay.
@@ -68,10 +90,7 @@ static Page *g_page;
     [super willOpenMenu:menu withEvent:e];
     if (g_page.pointed) {
         [menu removeAllItems];
-        for (NSArray *i in @[ @[ @"Open", @"openFile:" ], @[ @"Quick Look", @"quickLook:" ], @[], @[ @"Show in Finder", @"showInFinder:" ], @[ @"Copy Markdown Link", @"copyLink:" ] ]) {
-            if (!i.count) [menu addItem:NSMenuItem.separatorItem];
-            else [menu addItemWithTitle:i[0] action:NSSelectorFromString(i[1]) keyEquivalent:@""].target = g_page;
-        }
+        [g_page addFileCommands:menu];
     } else {
         for (NSMenuItem *i in menu.itemArray.copy) {
             for (NSString *no in @[ @"Reload", @"GoBack", @"GoForward", @"NewWindow", @"Download", @"OpenLink", @"CopyImage", @"CopyLink", @"Font", @"Paragraph Direction", @"Selection Direction" ])
@@ -83,11 +102,9 @@ static Page *g_page;
             [g_page addTableCommands:menu];
         }
     }
-    // Removing commands can leave two lines in a row.
-    for (NSInteger i = menu.numberOfItems - 1; i >= 0; i--)
-        if ([menu itemAtIndex:i].separatorItem && (i == 0 || i == menu.numberOfItems - 1 || [menu itemAtIndex:i - 1].separatorItem)) [menu removeItemAtIndex:i];
+    TidyMenu(menu);
     if (Testing()) {
-        printf("menu: %s\n", [[menu.itemArray valueForKey:@"title"] componentsJoinedByString:@", "].UTF8String);
+        RememberMenu(menu);
         dispatch_async(dispatch_get_main_queue(), ^{ [menu cancelTrackingWithoutAnimation]; });
     }
 }
@@ -191,7 +208,7 @@ static Page *g_page;
     if (!m.frameInfo.isMainFrame || ![m.body isKindOfClass:NSDictionary.class]) { reply(nil, @"refused"); return; }
     NSDictionary *b = m.body;
     if ([m.name isEqualToString:@"write"]) {
-        NSNumber *how = @{ @"save": @0, @"create": @1, @"aside": @2 }[b[@"how"] ?: @""];
+        NSNumber *how = @{ @"save": @0, @"create": @1, @"aside": @2, @"move": @3, @"new": @4 }[b[@"how"] ?: @""];
         NSData *path = [b[@"path"] dataUsingEncoding:NSUTF8StringEncoding];
         NSData *opened = [b[@"opened"] ?: @"" dataUsingEncoding:NSUTF8StringEncoding];
         NSData *text = [b[@"text"] dataUsingEncoding:NSUTF8StringEncoding];
@@ -201,7 +218,17 @@ static Page *g_page;
     }
     NSString *what = b[@"do"];
     NSDictionary *file = b[@"file"] == NSNull.null ? nil : b[@"file"];
-    if ([what isEqualToString:@"pick"]) {
+    if ([what isEqualToString:@"ask"]) { [self ask:b reply:reply]; return; }
+    if ([what isEqualToString:@"trash"]) { reply(@([self trash:b[@"path"] ?: @""]), nil); return; }
+    if ([what isEqualToString:@"take"]) {
+        reply([self takeFilesFrom:[b[@"from"] isEqual:@"drop"] ? [NSPasteboard pasteboardWithName:NSPasteboardNameDrag] : Clipboard()], nil);
+        return;
+    }
+    if ([what isEqualToString:@"groups"]) self.groups = b[@"groups"];
+    else if ([what isEqualToString:@"menu"]) {
+        self.pointed = file;
+        [self showMenu];
+    } else if ([what isEqualToString:@"pick"]) {
         self.picked = file;
         if (QLPreviewPanel.sharedPreviewPanelExists && QLPreviewPanel.sharedPreviewPanel.visible) [QLPreviewPanel.sharedPreviewPanel reloadData];
     } else if ([what isEqualToString:@"point"]) {
@@ -250,8 +277,8 @@ static Page *g_page;
 
 - (void)copyLink:(id)s {
     if (Testing()) { printf("would copy %s\n", self.file[@"link"].UTF8String); return; }
-    [NSPasteboard.generalPasteboard clearContents];
-    [NSPasteboard.generalPasteboard setString:self.file[@"link"] forType:NSPasteboardTypeString];
+    [Clipboard() clearContents];
+    [Clipboard() setString:self.file[@"link"] forType:NSPasteboardTypeString];
 }
 
 - (void)format:(NSMenuItem *)s { [self run:@"wiki.format(path)" with:s.representedObject]; }
@@ -265,12 +292,23 @@ static Page *g_page;
     }
 }
 
+- (void)resizeText:(NSMenuItem *)s { web_resize((int32_t)s.tag); }
+- (void)switchTheme:(id)s { web_switch_theme(); }
 - (void)toggleSidebar:(id)s { self.sidebarPressed = YES; [self tell]; }
 - (void)goTo:(NSMenuItem *)s { [self run:@"wiki.go(path)" with:s.representedObject]; }
 
+/// Commands that begin with typing: search, Quick Open and Find.
+- (void)find:(NSMenuItem *)s {
+    [self.web.window makeFirstResponder:self.web];
+    [self run:@"wiki.find(path)" with:s.representedObject];
+}
+
 - (BOOL)validateMenuItem:(NSMenuItem *)i {
     if (i.action == @selector(toggleSidebar:)) i.title = self.sidebar ? @"Hide Sidebar" : @"Show Sidebar";
-    if (i.action == @selector(toggleSidebar:) || i.action == @selector(goTo:)) return YES;
+    if (i.action == @selector(switchTheme:)) i.title = web_opposite() ? @"Use System Appearance" : web_is_dark() ? @"Use Light Appearance" : @"Use Dark Appearance";
+    if (i.action == @selector(resizeText:)) return web_can_resize((int32_t)i.tag);
+    if (i.action == @selector(toggleSidebar:) || i.action == @selector(goTo:) || i.action == @selector(switchTheme:) || i.action == @selector(find:)) return !self.web.window.attachedSheet;
+    if ([self respondsToSelector:i.action] && [@[ @"newPage:", @"renamePage:", @"movePage:", @"trashPage:", @"setPreview:" ] containsObject:NSStringFromSelector(i.action)]) return [self canOrganize:i.action];
     if (i.action == @selector(format:)) return [self.place hasPrefix:@"/Pages/"];
     return self.file != nil;
 }
@@ -284,17 +322,42 @@ static Page *g_page;
         return i;
     };
     NSMenu *file = [[NSMenu alloc] initWithTitle:@"File"];
-    add(file, 0, @"Open", @selector(openFile:), @"", 0);
-    add(file, 1, @"Quick Look", @selector(quickLook:), @"y", 0);
+    add(file, 0, @"New Page…", @selector(newPage:), @"n", 0);
+    add(file, 1, @"Quick Open…", @selector(find:), @"o", 0).representedObject = @"open";
     [file addItem:NSMenuItem.separatorItem];
-    add(file, 3, @"Show in Finder", @selector(showInFinder:), @"r", NSEventModifierFlagShift);
+    add(file, 3, @"Open", @selector(openFile:), @"", 0);
+    add(file, 4, @"Quick Look", @selector(quickLook:), @"y", 0);
+    [file addItem:NSMenuItem.separatorItem];
+    add(file, 6, @"Rename…", @selector(renamePage:), @"", 0);
+    [file addItem:self.moveItem];
+    add(file, 8, @"Set Preview Picture…", @selector(setPreview:), @"", 0);
+    [file addItem:NSMenuItem.separatorItem];
+    add(file, 10, @"Show in Finder", @selector(showInFinder:), @"r", NSEventModifierFlagShift);
+    [file addItem:NSMenuItem.separatorItem];
+    add(file, 12, @"Move to Trash", @selector(trashPage:), @"", 0);
     [bar insertItemWithTitle:@"" action:nil keyEquivalent:@"" atIndex:1].submenu = file;
 
     NSMenu *edit = [bar itemAtIndex:2].submenu, *view = [bar itemAtIndex:3].submenu;
     NSInteger copy = [edit indexOfItemWithTarget:nil andAction:@selector(copy:)];
     add(edit, copy + 1, @"Copy Markdown Link", @selector(copyLink:), @"c", NSEventModifierFlagOption);
+    NSMenu *find = [[NSMenu alloc] initWithTitle:@"Find"];
+    for (NSArray *i in @[ @[ @"Find…", @"page", @"f", @0 ], @[ @"Find Next", @"next", @"g", @0 ], @[ @"Find Previous", @"previous", @"g", @(NSEventModifierFlagShift) ], @[ @"Search All Pages…", @"all", @"f", @(NSEventModifierFlagShift) ] ])
+        add(find, find.numberOfItems, i[0], @selector(find:), i[2], [i[3] unsignedIntegerValue]).representedObject = i[1];
+    [edit addItem:NSMenuItem.separatorItem];
+    [edit addItemWithTitle:@"Find" action:nil keyEquivalent:@""].submenu = find;
     add(view, 0, @"Hide Sidebar", @selector(toggleSidebar:), @"s", NSEventModifierFlagControl);
     [view insertItem:NSMenuItem.separatorItem atIndex:1];
+    add(view, 2, @"Make Text Bigger", @selector(resizeText:), @"+", 0).tag = 1;
+    // Command-Plus also works without the Shift key.
+    NSMenuItem *plus = add(view, 3, @"Make Text Bigger", @selector(resizeText:), @"=", 0);
+    plus.tag = 1;
+    plus.hidden = YES;
+    plus.allowsKeyEquivalentWhenHidden = YES;
+    add(view, 4, @"Make Text Smaller", @selector(resizeText:), @"-", 0).tag = -1;
+    add(view, 5, @"Make Text Normal Size", @selector(resizeText:), @"0", 0).tag = 0;
+    [view insertItem:NSMenuItem.separatorItem atIndex:6];
+    add(view, 7, @"Use Dark Appearance", @selector(switchTheme:), @"", 0);
+    [view insertItem:NSMenuItem.separatorItem atIndex:8];
 
     NSMenu *go = [[NSMenu alloc] initWithTitle:@"Go"];
     add(go, 0, @"Back", @selector(goBack:), @"[", 0);
@@ -393,8 +456,23 @@ int32_t web_open(uint64_t host) {
     [window.contentView addSubview:web];
     g_page.web = web;
     [g_page addMenus];
+    SetAppearance([Settings() stringForKey:@"Appearance"]);
+    [NSDistributedNotificationCenter.defaultCenter addObserverForName:@"AppleInterfaceThemeChangedNotification" object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) { SetAppearance([Settings() stringForKey:@"Appearance"]); }];
+    NSInteger size = [Settings() integerForKey:@"TextSize"];
+    for (int i = 0; i < kSizeCount; i++) if (kSizes[i] == size) g_size = i;
+    web.pageZoom = kSizes[g_size] / 100.0;
     for (NSString *key in @[ @"URL", @"canGoBack", @"canGoForward" ]) [web addObserver:g_page forKeyPath:key options:0 context:NULL];
     [NSApp addObserver:g_page forKeyPath:@"effectiveAppearance" options:0 context:NULL];
+    // Blood's sidebar only knows clicks. A right click becomes a click that asks for the menu.
+    [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskRightMouseDown | NSEventMaskLeftMouseDown handler:^NSEvent *(NSEvent *e) {
+        BOOL asks = e.type == NSEventTypeRightMouseDown || e.modifierFlags & NSEventModifierFlagControl;
+        if (!asks || e.window != window || window.attachedSheet || e.locationInWindow.x >= NSMinX(web.frame) || e.locationInWindow.y >= NSMaxY(web.frame)) return e;
+        g_page.menuWanted = YES;
+        for (NSNumber *type in @[ @(NSEventTypeLeftMouseDown), @(NSEventTypeLeftMouseUp) ])
+            [NSApp postEvent:[NSEvent mouseEventWithType:type.unsignedIntegerValue location:e.locationInWindow modifierFlags:0 timestamp:e.timestamp windowNumber:e.windowNumber context:nil eventNumber:0 clickCount:1 pressure:1] atStart:NO];
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 2), dispatch_get_main_queue(), ^{ g_page.menuWanted = NO; });
+        return nil;
+    }];
     [NSNotificationCenter.defaultCenter addObserverForName:NSSystemColorsDidChangeNotification object:nil queue:nil usingBlock:^(NSNotification *n) { [g_page tell]; }];
     return ends[0];
 }
@@ -421,6 +499,15 @@ void web_show(const uint8_t *path, size_t path_len) {
     [g_page.web loadRequest:[NSURLRequest requestWithURL:c.URL]];
 }
 
+/// True once after a right click in the sidebar.
+uint32_t web_wants_menu(void) {
+    BOOL wanted = g_page.menuWanted;
+    g_page.menuWanted = NO;
+    return wanted;
+}
+
+void web_menu(const uint8_t *path, size_t path_len) { [g_page run:@"wiki.menu(path)" with:Str(path, path_len)]; }
+
 void web_step(int32_t by) {
     if (by < 0) [g_page.web goBack]; else [g_page.web goForward];
 }
@@ -442,6 +529,7 @@ static void FolderChanged(ConstFSEventStreamRef s, void *x, size_t n, void *path
 /// Tells Blood and the page about every change in the folder, also those made by other apps.
 void web_watch(const uint8_t *folder, size_t folder_len) {
     NSURL *url = [NSURL fileURLWithPath:Str(folder, folder_len)];
+    g_page.folder = url.path;
     FSEventStreamRef s = FSEventStreamCreate(NULL, FolderChanged, NULL, (__bridge CFArrayRef)@[ url.path ], kFSEventStreamEventIdSinceNow, 0.2, kFSEventStreamCreateFlagNoDefer);
     if (!s) return;
     FSEventStreamSetDispatchQueue(s, dispatch_get_main_queue());
@@ -478,6 +566,22 @@ void web_finish(void) {
         } while (![Ask(@"return await wiki.resolve(path, how)", @{ @"path": page[@"path"], @"how": failed ? @"save" : first ? @"keepMine" : @"useTheirs" }) boolValue] && first && !Testing());
     }
 }
+
+int32_t web_text_size(void) { return kSizes[g_size]; }
+
+/// Whether the text can get bigger (1) or smaller (-1), or back to its normal size (0).
+uint32_t web_can_resize(int32_t by) { return by ? g_size + by >= 0 && g_size + by < kSizeCount : g_size != kNormalSize; }
+
+void web_resize(int32_t by) {
+    if (!g_page || !web_can_resize(by)) return;
+    g_size = by ? g_size + by : kNormalSize;
+    g_page.web.pageZoom = kSizes[g_size] / 100.0;
+    [Settings() setInteger:kSizes[g_size] forKey:@"TextSize"];
+    [g_page tell];
+}
+
+uint32_t web_opposite(void) { return NSApp.appearance != nil; }
+void web_switch_theme(void) { SetAppearance(NSApp.appearance ? nil : SystemIsDark() ? @"light" : @"dark"); }
 
 /// Empties the pipe that woke the window. Returns 1 if the sidebar command was chosen, plus 2 if the folder changed.
 uint32_t web_news(uint32_t sidebar) {

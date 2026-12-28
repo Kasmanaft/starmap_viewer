@@ -1,7 +1,8 @@
 #!/bin/zsh
 # Runs every test, on throwaway copies of the Starmap folder and in the real window. The editor test
-# opens each page, changes one word in every block and saves. The reader and editing tests follow the
-# steps in tests/ with real clicks and keys. ./test.sh --accept stores their answers as expected.
+# opens each page, changes one word in every block and saves. The other tests follow the steps in
+# tests/ with real clicks and keys. ./test.sh --accept stores their answers as expected. ./test.sh
+# reader (or editing, organizing, finding) runs only that one after the rule tests.
 set -eu
 cd "${0:A:h}"
 blood=${BLOOD:-$(command -v blood || echo ~/.blood/bin/blood)}
@@ -14,7 +15,9 @@ $blood build app.main --dev -o "$tmp/wiki"
 wait $page
 export STARMAP_EDITOR=$PWD/editor/dist
 
-accept=${1:-}
+accept= only=
+for a in "$@"; do if [[ $a == --accept ]]; then accept=$a; else only=$a; fi; done
+wanted() { [[ -z $only || $only == $1 ]] }
 copy() {
     # cp -c shares the pictures with the original until one of them changes.
     cp -Rc "Test copy" "$tmp/$1"
@@ -33,6 +36,7 @@ copy selftest
 STARMAP_SELFTEST=1 "$tmp/wiki" > "$tmp/report.txt" 2> "$tmp/selftest.err" & selftest=$!
 sleep 1.5
 
+if wanted reader; then
 copy reader
 cp tests/Gaps.md "$STARMAP_ROOT/Pages/"
 cp tests/nosy.html "$STARMAP_ROOT/Plans/"
@@ -43,7 +47,9 @@ follow reader
 sums | diff "$tmp/before" - || { echo "Reading changed a file"; exit 1; }
 [[ ! -e $STARMAP_BACKUPS ]] || { echo "Reading made a backup"; exit 1; }
 echo "Reader test passed, no file changed"
+fi
 
+if wanted editing; then
 copy editing
 export GATES="$STARMAP_ROOT/Pages/Technology/Star gates.md" ORIGINAL="$PWD/Test copy/Pages/Technology/Star gates.md"
 follow editing
@@ -52,6 +58,27 @@ grep -q "takes a moment" "$STARMAP_ROOT/Pages/Asteroid.md" || { echo "Quitting l
 grep -q "Last words" "$STARMAP_ROOT/Pages/Home.md" || { echo "Quitting did not save"; exit 1; }
 grep -rq "Agent 20" "$STARMAP_BACKUPS" || { echo "Quitting lost the other version"; exit 1; }
 echo "Editing test passed"
+fi
+
+export TESTS=$PWD/tests
+if wanted organizing; then
+copy organizing
+export STARMAP_TRASH=$tmp/trash ORIGINAL="$PWD/Test copy"
+mkdir "$STARMAP_TRASH"
+follow organizing
+echo "Organizing test passed"
+fi
+
+if wanted finding; then
+copy finding
+export STARMAP_SETTINGS=starmap-wiki-test-$$ MARK=$tmp/mark
+touch "$MARK"
+follow finding
+# The text size and the appearance are still the same after the app opens again.
+follow remembering
+defaults delete $STARMAP_SETTINGS
+echo "Finding test passed"
+fi
 
 wait $selftest || { cat "$tmp/report.txt" "$tmp/selftest.err"; exit 1; }
 python3 -I - "$tmp" <<'PY'

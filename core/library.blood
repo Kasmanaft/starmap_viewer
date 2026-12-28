@@ -9,8 +9,9 @@ pub struct File {
     pub size: u64
     /// When it last changed, in milliseconds since 1970.
     pub changed: i64
-    /// The picture that shows what a model looks like, or empty.
+    /// The picture that shows what a model looks like, or empty, and when that one last changed.
     pub preview: str
+    pub preview_changed: i64
     /// The pages that link to it.
     pub used_by: Vec<str>
 }
@@ -50,8 +51,15 @@ fn add(root: str, folder: str, dir: str, mut files: Vec<File>) needs { std.sys.F
         // Another app can remove a file at any moment.
         let .Some(st) = (try std.sys.Fs.stat("$root$path")).ok() else { continue }
         let shown = "/Models/Previews/${name_of(path)}.png"
-        let preview = if folder == "Models" && std.sys.Fs.exists("$root$shown")? { move shown } else { "" }
-        files.push(File { path: move path, size: st.len, changed: st.modified.ns / 1_000_000, preview: move preview, used_by: [] })
+        let preview = ""
+        let preview_changed: i64 = 0
+        if folder == "Models" {
+            if (try std.sys.Fs.stat("$root$shown")).ok() is .Some(picture) {
+                preview = move shown
+                preview_changed = picture.modified.ns / 1_000_000
+            }
+        }
+        files.push(File { path: move path, size: st.len, changed: st.modified.ns / 1_000_000, preview: move preview, preview_changed, used_by: [] })
     }
     for e in entries {
         if e.kind is .Dir && !e.name.starts_with(".") { add(root, folder, "$dir/${e.name}", mut files)? }

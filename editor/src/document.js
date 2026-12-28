@@ -16,7 +16,7 @@ export async function read(path) {
 }
 
 /** `gone` is called when the page no longer exists, and `reopen` when it has to be loaded again. */
-export async function openDocument(path, { exists, gone, reopen }) {
+export async function openDocument(path, { exists, files, bringIn, gone, reopen }) {
   let opened = await read(path)
   if (opened === null) return null
   const node = el('div', { class: 'page' }), bar = el('div', { class: 'bar', role: 'status' }), article = el('article')
@@ -28,6 +28,8 @@ export async function openDocument(path, { exists, gone, reopen }) {
   const editor = await open(article, opened, {
     from: path,
     exists,
+    files,
+    bringIn,
     onEdit() {
       since ||= Date.now()
       clearTimeout(timer)
@@ -146,6 +148,8 @@ export async function openDocument(path, { exists, gone, reopen }) {
     unsaved,
     get trouble() { return trouble },
     refresh: editor.refresh,
+    lock: editor.lock,
+    start: editor.start,
     close() { clearTimeout(timer); editor.close() },
     ready: Promise.all([...article.querySelectorAll('img')].map(i => i.decode().catch(() => {}))),
   }

@@ -1,0 +1,131 @@
+js wiki.go('/Pages/Technology/Star gates.md')
+wait 0.5
+sh python3 -I "$TESTS/links.py" "$STARMAP_ROOT"; grep -r 'Star%20gates' "$STARMAP_ROOT/Pages" | wc -l
+answer cancel
+menu Rename…
+js wiki.here()
+answer Featherdrive
+answer Jump gates
+click article p
+type Not saved yet. 
+menu Rename…
+wait 0.9
+js [wiki.here(), document.querySelector('h1').textContent, document.querySelector('article p').textContent.slice(0, 20)]
+sh python3 -I "$TESTS/links.py" "$STARMAP_ROOT"; grep -r 'Star%20gates' "$STARMAP_ROOT/Pages" | wc -l; grep -rho '\[Jump gates\]([^)]*)' "$STARMAP_ROOT/Pages" | sort | uniq -c
+sh cd "$STARMAP_ROOT" && diff -r "$ORIGINAL/Pages" Pages | grep '^[>O]' | sed "s/Not saved yet.*/Not saved yet/; s|$ORIGINAL|Test copy|"
+sh cd "$STARMAP_BACKUPS" && find . -name '*.md' | sort
+answer Gates
+menu New Group…
+wait 0.9
+js wiki.here()
+sh python3 -I "$TESTS/links.py" "$STARMAP_ROOT"; grep -rho '\[Jump gates\]([^)]*)' "$STARMAP_ROOT/Pages" | sort | uniq -c
+js wiki.go('/Pages/Technology/Star gates.md')
+wait 0.7
+js [wiki.here(), document.querySelector('h1').textContent]
+sh printf 'An agent was here.\n' >> "$STARMAP_ROOT/Pages/Gates/Jump gates.md"
+click article p
+type Me too. 
+sh printf 'And here.\n' >> "$STARMAP_ROOT/Pages/Gates/Jump gates.md"
+wait 0.7
+js document.querySelector('.bar').textContent
+menu Technology
+wait 0.5
+js wiki.here()
+click .bar button:nth-of-type(1)
+wait 0.8
+menu Technology
+wait 0.9
+js wiki.here()
+sh cd "$STARMAP_ROOT/Pages"; ls . Technology; tail -2 "Technology/Jump gates.md"; python3 -I "$TESTS/links.py" "$STARMAP_ROOT"
+js wiki.go('/Pages/Home.md')
+wait 0.5
+menu Rename…
+menu Move to Trash
+right 100,144
+answer cancel
+menu Move to Trash
+wait 0.3
+sh ls "$STARMAP_ROOT/Pages/Ships"
+key n cmd
+wait 0.5
+focus
+type Moon/base
+key return
+wait 0.2
+focus
+key a cmd
+type Moon base
+key return
+wait 0.9
+focus
+js [wiki.here(), document.activeElement.className]
+sh cat "$STARMAP_ROOT/Pages/Moon base.md"; wc -c < "$STARMAP_ROOT/Pages/Moon base.md"
+type Reached by [[jump
+wait 0.3
+js [...document.querySelectorAll('.floating .pick')].map(p => p.textContent)
+key return
+type  and the [[Moon rover
+wait 0.3
+js [...document.querySelectorAll('.floating .pick')].map(p => p.textContent)
+key return
+type  or [[nothing
+wait 0.2
+key escape
+js !!document.querySelector('.floating')
+wait 1.3
+sh cat "$STARMAP_ROOT/Pages/Moon base.md"
+js [...document.querySelectorAll('.missing')].map(e => [e.textContent, e.title])
+click .missing
+wait 0.5
+js [wiki.here(), document.querySelector('main').textContent.slice(0, 60)]
+click .push
+wait 0.8
+js [wiki.here(), document.querySelector('main').textContent.slice(0, 60), document.activeElement.className]
+key [ cmd
+wait 0.6
+js [wiki.here(), document.querySelectorAll('.missing').length]
+sh cp "$STARMAP_ROOT/Pictures/Scout/scout-in-flight.png" "$STARMAP_ROOT/../Night sky.png"
+click article p
+js getSelection().modify('move', 'forward', 'paragraphboundary')
+drop $STARMAP_ROOT/../Night sky.png 600,600
+wait 1.6
+drop $STARMAP_ROOT/Pictures/Scout/scout-in-flight.png 600,120
+wait 1.6
+sh cat "$STARMAP_ROOT/Pages/Moon base.md"; ls "$STARMAP_ROOT/Reference"
+js [...document.querySelectorAll('.picture img')].map(i => i.naturalWidth)
+drop /etc/hosts 600,120
+sh cp "$STARMAP_ROOT/Pages/Moon base.md" "$STARMAP_ROOT/../same.md"
+key z cmd
+key z cmd
+wait 1.3
+sh cat "$STARMAP_ROOT/Pages/Moon base.md"
+js window.paste = (text, file) => { const d = new DataTransfer(); if (text) d.setData('text/plain', text); if (file) d.items.add(new File(['x'], 'image.png', { type: 'image/png' })); document.activeElement.dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true })) }, 'ready'
+js paste('[Containers](../Technology/Containers.md)')
+type  and 
+js paste('![Scout](../../Pictures/Scout/scout-in-flight.png)')
+type Below the picture 
+js paste('[Web](https://example.com/a)')
+clip /Pictures/Scout/scout-in-flight.png
+js paste('', true)
+wait 0.5
+key left
+type Beside it
+wait 1.4
+sh tail -3 "$STARMAP_ROOT/Pages/Moon base.md"; ls "$STARMAP_ROOT/Reference"
+js wiki.moveTo('/Pages/Moon base.md', 'Ships')
+wait 0.9
+sh cat "$STARMAP_ROOT/Pages/Ships/Moon base.md"
+menu Move to Trash
+wait 0.9
+js wiki.here()
+sh ls "$STARMAP_TRASH"; ls "$STARMAP_ROOT/Pages/Ships"
+js wiki.go('/Models')
+wait 0.6
+click .row[data-path*="cargo-shuttle"]
+answer /Pictures/Scout/scout-in-flight.png
+menu Set Preview Picture…
+wait 0.8
+sh cmp "$STARMAP_ROOT/Models/Previews/cargo-shuttle.png" "$STARMAP_ROOT/Pictures/Scout/scout-in-flight.png" && echo preview set; cmp "$ORIGINAL/Models/cargo-shuttle.blend" "$STARMAP_ROOT/Models/cargo-shuttle.blend" && echo model untouched; find "$STARMAP_BACKUPS" -name '*.png' | wc -l
+menu Rename…
+js wiki.go('/Pages/Home.md')
+wait 0.5

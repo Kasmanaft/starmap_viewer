@@ -18,7 +18,7 @@ identical after undo
 "This page was changed by another appKeep MineUse TheirsCompare"
 1
 0
-["one.Mine.Still mine.","one.","two.","2."]
+["one.Mine. Still mine.","one.","two.","2."]
 
 ["/Pages/Home.md",false]
 ["This page was changed by another ap",true]
@@ -35,7 +35,7 @@ identical after undo
 1
 "This page was deleted by another appKeep MineClose Page"
 1
-"“Star gates” doesn’t exist"
+"“Star gates” doesn’t existCreate Page"
 ["/Pages/Asteroid.md","AsteroidMade by an agent."]
 
 Made by an agent. Seen.

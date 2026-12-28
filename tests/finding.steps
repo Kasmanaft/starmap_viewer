@@ -1,0 +1,68 @@
+key o cmd
+wait 0.3
+type gate
+wait 0.2
+js [...document.querySelectorAll('.quick .pick')].map(p => p.textContent)
+key down
+key return
+wait 0.6
+js [wiki.here(), !!document.querySelector('.quick')]
+key o cmd
+wait 0.2
+key escape
+js [wiki.here(), !!document.querySelector('.quick')]
+key f cmd+shift
+wait 0.5
+js [wiki.here(), document.activeElement.type]
+type containers
+wait 0.6
+js [...document.querySelectorAll('.results h2, .hit')].map(h => h.dataset.path ?? h.textContent)
+js [...document.querySelectorAll('.hit')].slice(0, 2).map(h => [...h.querySelectorAll('p')].map(p => p.textContent))
+key down
+key down
+js [document.querySelector('.hit[aria-selected=true]').dataset.path, document.activeElement.type]
+key return
+wait 0.6
+js wiki.here()
+key [ cmd
+wait 0.6
+js [wiki.here(), document.querySelector('.search input').value, document.querySelectorAll('.hit').length]
+key a cmd
+type zzz
+wait 0.5
+js document.querySelector('.results').textContent
+js wiki.go('/Pages/Technology/Star gates.md')
+wait 0.6
+key f cmd
+wait 0.2
+type gate
+wait 0.3
+js document.querySelector('.find .where').textContent
+key return
+key return
+key g cmd
+key g cmd+shift
+wait 0.2
+js [document.querySelector('.find .where').textContent, CSS.highlights.get('found').size, CSS.highlights.get('here').size]
+key escape
+wait 0.3
+js [getSelection().toString(), !!document.querySelector('.find'), document.querySelector('.ProseMirror').contains(document.activeElement)]
+js scrollTo(0, 1200) ?? 'scrolled'
+wait 0.3
+js window.first = [...document.querySelector('.ProseMirror').children].find(b => b.getBoundingClientRect().bottom > 0), window.w = innerWidth, 'measured'
+key = cmd
+key = cmd
+wait 0.4
+js [innerWidth < w, first === [...document.querySelector('.ProseMirror').children].find(b => b.getBoundingClientRect().bottom > 0)]
+key - cmd
+js [innerWidth < w]
+key 0 cmd
+wait 0.3
+js [innerWidth === w]
+key = cmd
+js window.dark = matchMedia('(prefers-color-scheme: dark)').matches, 'measured'
+click 1056,26
+wait 0.4
+js matchMedia('(prefers-color-scheme: dark)').matches !== dark
+sh defaults read $STARMAP_SETTINGS | grep -c Appearance; defaults read $STARMAP_SETTINGS | grep TextSize
+sh find "$STARMAP_ROOT" -newer "$MARK" -type f | wc -l

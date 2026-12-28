@@ -1,5 +1,5 @@
 // Pictures, models and plans. `app` is the object made in page.js.
-import { encode, nameOf } from './links.js'
+import { encode, isPage, nameOf } from './links.js'
 
 export function el(tag, attrs = {}, ...kids) {
   const e = document.createElement(tag)
@@ -8,7 +8,7 @@ export function el(tag, attrs = {}, ...kids) {
   return e
 }
 
-const thumb = file => el('img', { src: `/thumb${encode(file.path)}?${file.changed}`, alt: '', loading: 'lazy', draggable: 'false' })
+export const thumb = file => el('img', { src: `/thumb${encode(file.path)}?${file.changed}`, alt: '', loading: 'lazy', draggable: 'false' })
 const size = bytes => {
   const mb = bytes / 1e6
   return mb < 1 ? `${Math.max(1, Math.round(bytes / 1e3))} KB` : `${mb.toLocaleString(undefined, { maximumFractionDigits: 1 })} MB`
@@ -17,7 +17,7 @@ const date = ms => new Date(ms).toLocaleDateString(undefined, { dateStyle: 'medi
 const pageLinks = file => file.used_by.flatMap((path, i) => [i ? ', ' : '', el('a', { href: encode(path) }, nameOf(path))])
 
 /** One item can be selected: with a click or the arrow keys. A double click or Return opens it. */
-function choose(root, app) {
+export function choose(root, app) {
   const items = [...root.querySelectorAll('[data-path]')]
   let at = -1
   const select = (i, scroll) => {
@@ -56,6 +56,7 @@ function choose(root, app) {
   }
   return {
     node: root,
+    get chosen() { return items[at]?.dataset.path },
     select: path => select(items.findIndex(i => i.dataset.path === path), true),
     key(name) {
       if (name === 'Enter') { if (at >= 0) app.open(items[at].dataset.path); return at >= 0 }
@@ -85,7 +86,7 @@ export function list(files, app, { empty, pictures }) {
   if (!files.length) return nothing(empty)
   const head = el('div', { class: 'head' }, ...(pictures ? [''] : []).concat('Name', 'Date Modified', 'Size', 'Linked From').map(t => el('span', {}, t)))
   const rows = files.map(f => el('div', { class: 'row', 'data-path': f.path },
-    ...(pictures ? [el('div', { class: 'frame' }, thumb(f.preview ? { path: f.preview, changed: f.changed } : f))] : []),
+    ...(pictures ? [el('div', { class: 'frame' }, thumb(f.preview ? { path: f.preview, changed: f.preview_changed } : f))] : []),
     el('span', { class: 'name' }, nameOf(f.path)), el('span', {}, date(f.changed)), el('span', {}, size(f.size)), el('span', {}, ...pageLinks(f))))
   return choose(el('div', { class: pictures ? 'list pictures' : 'list' }, head, ...rows), app)
 }
@@ -111,4 +112,13 @@ export function plan(file) {
   return { node: el('iframe', { class: 'plan', src: encode(file.path), title: nameOf(file.path), sandbox: 'allow-scripts' }) }
 }
 
-export const missing = path => nothing(`“${nameOf(path)}” doesn’t exist`)
+/** Shown for a file that doesn't exist. `create` makes a page that a link already names. */
+export function missing(path, create) {
+  const it = nothing(`“${nameOf(path)}” doesn’t exist`)
+  if (isPage(path)) {
+    const b = el('button', { type: 'button', class: 'push' }, 'Create Page')
+    b.onclick = () => create(path)
+    it.node.append(el('br'), b)
+  }
+  return it
+}

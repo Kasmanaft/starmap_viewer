@@ -60,6 +60,10 @@ wait 0.5
 js [...document.querySelectorAll('.missing')].map(e => [e.textContent, e.title])
 js [...document.querySelectorAll('.picture img')].map(i => i.naturalWidth)
 click .missing
+wait 0.4
+js [wiki.here(), document.querySelector('main').textContent]
+key [ cmd
+wait 0.5
 click a[href^="https"]
 click a[href$=".blend"]
 js wiki.here()

@@ -11,7 +11,7 @@ html { scrollbar-gutter: stable; }
 body { margin: 0; font: 15px/1.55 -apple-system, sans-serif; color: var(--text); background: Canvas; }
 /* The line under the toolbar once the content is scrolled. */
 .scrolled body::before { content: ''; position: fixed; inset: 0 0 auto; height: 1px; background: var(--line); z-index: 1; }
-article { max-width: 700px; margin: 0 auto; padding: 20px 40px 80px; }
+article { max-width: 700px; margin: 0 auto; padding: 20px min(40px, 7vw) 80px; }
 .ProseMirror { outline: none; }
 
 /* Pages */
@@ -58,6 +58,40 @@ mark { color: inherit; background: color-mix(in srgb, var(--accent) 28%, transpa
 .format .strikethrough { text-decoration: line-through; }
 .format .code { font-family: ui-monospace; }
 .format input { width: 260px; height: 24px; padding: 0 8px; border: 0; outline: 0; font: inherit; color: var(--text); background: none; }
+
+.dropcursor { background: var(--accent); }
+/* Lists that float above the page: the [[ shortcut and Quick Open */
+.floating, .quick, .find { position: fixed; z-index: 4; border-radius: 10px; background: light-dark(white, #2f2f2f); box-shadow: 0 0 0 1px var(--line), 0 6px 20px rgb(0 0 0 / .22); }
+.picks { padding: 5px; font-size: 13px; line-height: 1.4; overflow-y: auto; user-select: none; -webkit-user-select: none; }
+.floating { min-width: 220px; max-width: min(420px, 90vw); max-height: 260px; box-sizing: border-box; }
+.pick { display: flex; gap: 16px; justify-content: space-between; padding: 4px 9px; border-radius: 6px; cursor: default; }
+.pick[aria-selected=true] { background: var(--accent); color: white; }
+.pick[aria-selected=true] .where { color: inherit; opacity: .8; }
+.where { color: var(--quiet); }
+.quick { top: 12vh; left: 50%; width: min(480px, 90vw); transform: translateX(-50%); }
+.quick input, .search > input { width: 100%; box-sizing: border-box; border: 0; outline: 0; font: inherit; color: var(--text); background: none; }
+.quick input { padding: 12px 14px; font-size: 18px; }
+.quick .picks:not(:empty) { border-top: 1px solid var(--line); }
+
+/* Search */
+.search { max-width: 700px; margin: 0 auto; padding: 12px min(40px, 7vw) 80px; }
+.search > input { appearance: none; padding: 8px 12px; border-radius: 8px; background: var(--shade); }
+.search > input:focus { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 45%, transparent); }
+.results { user-select: none; -webkit-user-select: none; cursor: default; }
+.results h2 { font-size: 13px; color: var(--quiet); margin: 24px 10px 4px; }
+.hit { display: flex; align-items: center; gap: 14px; padding: 7px 10px; border-radius: 8px; font-size: 13px; line-height: 1.45; }
+.hit[aria-selected=true] { background: var(--shade); }
+.hit .name { display: flex; gap: 10px; font-weight: 500; font-size: 14px; }
+.hit .where { font-weight: 400; }
+.hit p { margin: 2px 0 0; color: var(--quiet); }
+.hit .frame { width: 64px; height: 40px; }
+.hit mark { color: var(--text); }
+.find { top: 8px; right: 12px; display: flex; align-items: center; gap: 2px; padding: 4px 6px; font-size: 13px; }
+.find input { width: 170px; height: 24px; padding: 0 6px; border: 0; outline: 0; font: inherit; color: var(--text); background: none; }
+.find .where { min-width: 62px; text-align: right; padding-right: 6px; font-variant-numeric: tabular-nums; }
+.find button { margin: 0; min-width: 26px; height: 24px; color: var(--text); }
+::highlight(found) { background-color: color-mix(in srgb, #ffd60a 35%, transparent); }
+::highlight(here) { background-color: #ffd60a; color: black; }
 
 /* A question about the page */
 .bar { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 4px; padding: 7px 28px; font-size: 13px; background: color-mix(in srgb, CanvasText 6%, Canvas); }
@@ -113,6 +147,7 @@ mark { color: inherit; background: color-mix(in srgb, var(--accent) 28%, transpa
 button { font: inherit; color: var(--quiet); background: none; border: 0; padding: 3px 6px; margin: -3px -6px; border-radius: 5px; }
 button:hover { background: var(--shade); color: var(--text); }
 button:active { background: var(--line); }
+.push { margin: 14px 0 0; padding: 4px 12px; color: var(--accent); }
 
 .plan { display: block; width: 100%; height: 100vh; border: 0; }
 .nothing { padding: 30vh 40px 0; text-align: center; color: var(--quiet); }

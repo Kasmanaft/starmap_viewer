@@ -1,6 +1,6 @@
 # Starmap Wiki: initial specification
 
-Version 0.2, 27 December 2026. "Starmap Wiki" is a working title. Changes since 0.1: the app is written in Blood instead of Swift, with Blood's own interface library (section 6), and milestones 0 to 2 have results (section 8).
+Version 0.3, 27 December 2026. "Starmap Wiki" is a working title. Changes since 0.1: the app is written in Blood instead of Swift, with Blood's own interface library (section 6), and milestones 0 to 3 have results (section 8). Leo asked for two controls in the toolbar: text size, and light or dark (section 5).
 
 ## 1. What we are building
 
@@ -184,7 +184,8 @@ Blood draws the sidebar and the toolbar itself, so they are not Apple's own cont
 
 - Two columns: sidebar and content. The sidebar uses the standard Mac translucent material and can be hidden.
 - An optional inspector on the right, **closed by default**: page outline, "Linked from", and the models and plans used on the page.
-- The toolbar holds only back, forward, title, search and the inspector button. Everything else lives in the menus.
+- The toolbar holds only back, forward, title, search, text size, light or dark, and the inspector button. Everything else lives in the menus.
+- Text size has seven steps, from 85 % to 200 %. It also makes the sidebar a little larger. The page stays at the same place while its size changes.
 - Remember the window size, last page and scroll position.
 
 ### Page
@@ -193,7 +194,7 @@ Blood draws the sidebar and the toolbar itself, so they are not Apple's own cont
 - Hierarchy comes from size, weight and space, not from colour or lines.
 - Pictures fill the text column, with slightly rounded corners and the alt text as a small grey caption. Click to open the viewer.
 - Tables: thin horizontal lines only, a quiet header row, and digits that line up (`tabular-nums`). Wide tables scroll inside their own area.
-- Light and dark mode follow the system. Use system colours and the user's accent colour.
+- Light and dark mode follow the system. One button switches to the opposite, and once more switches back. Use system colours and the user's accent colour.
 
 ### Avoid
 
@@ -209,12 +210,14 @@ Blood draws the sidebar and the toolbar itself, so they are not Apple's own cont
 | ⌘N | New page |
 | ⌘O | Quick Open |
 | ⌘F / ⇧⌘F | Find in page / search everything |
+| ⌘G / ⇧⌘G | Find next / find previous |
+| ⌘+ / ⌘− / ⌘0 | Larger, smaller or normal text |
 | ⌘[ / ⌘] | Back / forward |
 | ⌘K | Add link |
 | ⌥⌘I | Show or hide the inspector |
 | Space | Quick Look for a selected picture, model or plan |
 
-Every action is also in the menu bar. Support VoiceOver labels, full keyboard navigation, Reduce Motion and larger text in the editor (⌘+ and ⌘−).
+Every action is also in the menu bar. Support VoiceOver labels, full keyboard navigation and Reduce Motion.
 
 ## 6. Technical design
 
@@ -295,7 +298,7 @@ Sidebar, pages, links, back and forward, pictures, models, plans, light and dark
 **Results, 27 December 2026: passed. Leo likes how it looks.**
 
 - A click selects a picture, model or plan. A double click or Return opens it, and Space opens Quick Look, as in Finder. A picture inside a page opens with one click.
-- "Copy Markdown Link" writes the link for a page inside one of the groups, such as `Pages/Ships`. In `Home.md` it needs one `../` less. Milestone 3 should correct that when a link is pasted.
+- "Copy Markdown Link" writes the link for a page inside one of the groups, such as `Pages/Ships`. In `Home.md` it needs one `../` less. Since milestone 3, the app corrects that when a link is pasted.
 - A picture from the web is shown as a link, because the app has no network access.
 - Plans run in a closed frame. A test confirms that a script in a plan can't reach the network, the files, the app or the save command.
 - `Pages`, `Models/Previews` and an empty `Reference` folder exist only in the working copy so far.
@@ -307,7 +310,7 @@ Editing, autosave, backups, folder watching and the changed-by-another-app bar.
 
 **Pass:** automated tests cover every rule in section 4. An agent can edit a page while the app is open, and nothing is lost.
 
-**Results, 27 December 2026: passed. Leo says editing feels right.** Rule 6 (the Trash) has no test yet, because nothing can be deleted before milestone 3.
+**Results, 27 December 2026: passed. Leo says editing feels right.** Rule 6 (the Trash) is tested in milestone 3.
 
 - In the hardest test, an agent changes a page 20 times in about 1.5 seconds while someone types in it. Both versions are kept.
 - The version that is not chosen, with **Keep Mine** or **Use Theirs**, goes into that day's backup folder with the time in its name.
@@ -324,6 +327,19 @@ Editing, autosave, backups, folder watching and the changed-by-another-app bar.
 Create, rename, move, Trash, link updates, `[[` shortcut, dragging pictures, preview pictures, search and Quick Open.
 
 **Pass:** renaming "Star gates" updates every link to it, and all links still work.
+
+**Results, 27 December 2026: passed. Leo says it feels right.** All 5 links to "Star gates" follow it, and all 76 links in the pages still work. The same is true after moving it to a new group and back.
+
+- Renaming changes the file name, the links, and the title of the page and the text of a link where they were the same as the old name. Each page is backed up first, as with any other change.
+- If an agent changes a page during a rename, the links that it adds are updated too.
+- A page with an open question ("This page was changed by another app") has to be answered before anything moves.
+- Going back to a page that was renamed opens it under its new name.
+- Home can't be renamed, moved or deleted, because the app always opens with it.
+- The Trash asks first only if other pages link to the page. Only pages can be deleted in the app, not pictures or models.
+- A picture from outside is copied into `Reference` under its own name. The same picture is copied only once, and another picture with the same name gets a number.
+- The preview picture that is replaced goes into the backups.
+- A group is a folder inside `Pages`. When the last page leaves a group, the empty folder stays on disk, but the app doesn't show it.
+- A picture can be dragged in from Finder. The app has one window, so a picture from its own grid can't be dragged into a page. Use Copy Markdown Link and paste, or type `[[` and its name.
 
 ### 4. Finishing
 
