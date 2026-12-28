@@ -36,7 +36,7 @@ typedef void (^Reply)(id, NSString *);
 /// Commands that change the folder, in organize.m.
 @interface Page (Organize) <NSMenuDelegate>
 - (void)ask:(NSDictionary *)question reply:(Reply)reply;
-- (BOOL)trash:(NSString *)path;
+- (NSString *)trash:(NSString *)path;
 - (NSArray<NSString *> *)takeFilesFrom:(NSPasteboard *)board;
 - (void)addFileCommands:(NSMenu *)menu;
 - (NSMenuItem *)moveItem;

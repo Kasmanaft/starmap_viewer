@@ -115,6 +115,11 @@ sh tail -3 "$STARMAP_ROOT/Pages/Moon base.md"; ls "$STARMAP_ROOT/Reference"
 js wiki.moveTo('/Pages/Moon base.md', 'Ships')
 wait 0.9
 sh cat "$STARMAP_ROOT/Pages/Ships/Moon base.md"
+sh chmod 500 "$STARMAP_TRASH"
+menu Move to Trash
+wait 0.9
+js wiki.here()
+sh chmod 700 "$STARMAP_TRASH"; ls "$STARMAP_ROOT/Pages/Ships"
 menu Move to Trash
 wait 0.9
 js wiki.here()

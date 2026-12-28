@@ -3,6 +3,8 @@
 #import "web_view.h"
 #import <ImageIO/ImageIO.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+#include <sys/clonefile.h>
+#include <unistd.h>
 
 // Written in Blood, in main.blood. Adds a picture or a preview and writes its new path into `into`.
 extern uint64_t wiki_add(int32_t how, const uint8_t *name, size_t name_len, const uint8_t *data, size_t data_len, uint8_t *into, size_t cap);
@@ -107,16 +109,22 @@ static BOOL GoodName(NSString *s) {
     });
 }
 
-/// Deleting always means the Trash, and only pages can be deleted.
-- (BOOL)trash:(NSString *)path {
+/// Deleting always means the Trash, and only pages can be deleted. Returns why it failed, or nil.
+- (NSString *)trash:(NSString *)path {
     NSURL *file = FileFor(path);
-    if (![path hasPrefix:@"/Pages/"] || ![path.pathExtension.lowercaseString isEqualToString:@"md"]) return NO;
+    if (!file || ![path hasPrefix:@"/Pages/"] || ![path.pathExtension.lowercaseString isEqualToString:@"md"]) return @"Only pages can be deleted.";
+    NSError *error;
     NSString *test = NSProcessInfo.processInfo.environment[@"STARMAP_TRASH"];
-    if (Testing() && test) return [NSFileManager.defaultManager moveItemAtURL:file toURL:[[NSURL fileURLWithPath:test] URLByAppendingPathComponent:file.lastPathComponent] error:nil];
+    if (Testing() && test) return [NSFileManager.defaultManager moveItemAtURL:file toURL:[[NSURL fileURLWithPath:test] URLByAppendingPathComponent:file.lastPathComponent] error:&error] ? nil : error.localizedDescription;
+    // If Documents is in iCloud Drive, macOS 27 refuses the Trash until the app has cloned a file
+    // there, although the app may use the folder. Saving does that, but reading doesn't. The tests
+    // can't notice this, because their folder isn't in Documents.
+    NSString *clone = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
+    if (clonefile(file.fileSystemRepresentation, clone.fileSystemRepresentation, 0) == 0) unlink(clone.fileSystemRepresentation);
     NSURL *there;
-    BOOL ok = [NSFileManager.defaultManager trashItemAtURL:file resultingItemURL:&there error:nil];
+    BOOL ok = [NSFileManager.defaultManager trashItemAtURL:file resultingItemURL:&there error:&error];
     if (Testing()) printf("in the Trash: %s\n", there.path.UTF8String ?: "nothing");
-    return ok;
+    return ok ? nil : error.localizedDescription ?: @"";
 }
 
 /// The path inside the Starmap folder, or nil for a file that is somewhere else.

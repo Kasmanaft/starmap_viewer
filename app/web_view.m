@@ -192,7 +192,7 @@ static NSArray<NSArray *> *ParagraphStyles(void) {
     NSString *what = b[@"do"];
     NSDictionary *file = b[@"file"] == NSNull.null ? nil : b[@"file"];
     if ([what isEqualToString:@"ask"]) { [self ask:b reply:reply]; return; }
-    if ([what isEqualToString:@"trash"]) { reply(@([self trash:b[@"path"] ?: @""]), nil); return; }
+    if ([what isEqualToString:@"trash"]) { reply([self trash:b[@"path"] ?: @""], nil); return; }
     if ([what isEqualToString:@"take"]) {
         reply([self takeFilesFrom:[b[@"from"] isEqual:@"drop"] ? [NSPasteboard pasteboardWithName:NSPasteboardNameDrag] : Clipboard()], nil);
         return;

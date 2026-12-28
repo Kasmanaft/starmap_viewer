@@ -94,7 +94,8 @@ export function organizer(wiki) {
       await alone(async () => {
         if (!await settled(path)) return
         const unlock = wiki.lock()
-        if (!await webkit.messageHandlers.act.postMessage({ do: 'trash', path })) { unlock(); await tell(`“${nameOf(path)}” couldn’t be moved to the Trash`); return }
+        const why = await webkit.messageHandlers.act.postMessage({ do: 'trash', path })
+        if (why != null) { unlock(); await tell(`“${nameOf(path)}” couldn’t be moved to the Trash`, why); return }
         if (wiki.here() === path) wiki.replace('/Pages/Home.md'); else unlock()
       })
     },
