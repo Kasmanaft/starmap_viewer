@@ -2,7 +2,7 @@
 
 A small Mac app for reading and editing the Starmap folder: linked Markdown pages with their pictures, plans and Blender files. [SPEC.md](SPEC.md) describes what it should do.
 
-**Status:** milestone 0 is done. The app shows the pages, but links don't open yet and editing is switched off.
+**Status:** milestone 1, the reader. Pages, links, pictures, models and plans work. Editing is switched off until milestone 2.
 
 ## Build and run
 
@@ -22,7 +22,11 @@ open "build/Starmap Wiki.app"
 |---|---|
 | `core/` | The rules for reading and saving files, in Blood, with no interface code |
 | `app/main.blood` | The window: sidebar, toolbar and the program itself |
-| `app/web_view.m` | The web view that shows the page, in Objective-C |
-| `editor/` | The page inside the web view: the Milkdown editor and its styles |
+| `app/web_view.m` | The web view, menus, Quick Look and thumbnails, in Objective-C |
+| `app/testing.m` | Drives the real window with clicks and keys, for the tests |
+| `editor/` | Everything inside the web view: the Milkdown editor, the picture grid and viewer, the lists, and their styles |
+| `tests/` | The steps and expected answers of the reader test |
+
+`test.sh` opens the app's window for about half a minute. Leave the mouse and keyboard alone while it runs.
 
 `editor/src/keep.js` keeps edits small: a block that was not edited keeps its original text, byte for byte.

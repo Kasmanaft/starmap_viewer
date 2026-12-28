@@ -5,8 +5,12 @@ extern service Web {
     fn open(host: u64) -> i32 = "web_open"
     fn place(x: f32, y: f32, w: f32, h: f32, visible: u32) = "web_place"
     fn show(path: [u8]) = "web_show"
+    fn step(by: i32) = "web_step"
+    fn can_step(by: i32) -> u32 = "web_can_step"
+    fn at(mut into: [u8]) -> u64 = "web_at"
     fn reply(task: u64, mime: [u8], data: [u8], status: i32) = "web_reply"
-    fn news() -> u32 = "web_news"
+    fn thumb(task: u64, file: [u8]) = "web_thumb"
+    fn news(sidebar: u32) -> u32 = "web_news"
     fn resources(mut into: [u8]) -> u64 = "web_resources"
     fn is_dark() -> u32 = "web_is_dark"
     fn accent() -> u32 = "web_accent"
@@ -15,19 +19,24 @@ extern service Web {
 priv const SIDEBAR_W: f32 = 220.0
 priv const TOOLBAR_H: f32 = 52.0
 priv const PAGE_SLOT: u32 = 1
+priv const HOME: str = "/Pages/Home.md"
 
 @derive(Copy, Eq)
-enum Msg { Open(u64), ToggleSidebar, News }
+enum Msg { Open(u64), Step(i32), ToggleSidebar, News }
 
+/// A row in the sidebar. A group's name has no path.
 struct Item {
     name: str
     path: str
-    header: bool
+    icon: str
 }
 
 struct State {
     items: Vec<Item>
-    open: u64 = 0
+    /// What the web view shows, such as `/Pages/Home.md` or `/Models`.
+    at: str
+    can_back: bool = false
+    can_forward: bool = false
     sidebar: bool = true
     dark: bool = false
     accent: u32 = 0
@@ -38,8 +47,8 @@ struct State {
 /// Where the page's own files are: inside the app, or in the project while developing.
 fn editor_dir() -> str needs { std.sys.Env, Web } fails { std.Malformed } {
     if std.sys.Env.var("STARMAP_EDITOR") is .Some(dir) { return dir }
-    let path = std.buf.filled<u8>(1024, 0)
-    let into: [u8] = std.buf.slice_mut<u8>(mut path, 0, 1024)
+    let path = std.buf.filled<u8>(4096, 0)
+    let into: [u8] = std.buf.slice_mut<u8>(mut path, 0, 4096)
     let n = Web.resources(mut into)
     if n == 0 { "editor/dist" } else { std.bytes.to_str(into[..n])? }
 }
@@ -47,16 +56,22 @@ fn editor_dir() -> str needs { std.sys.Env, Web } fails { std.Malformed } {
 fn root() -> str needs { std.sys.Env } { std.sys.Env.var("STARMAP_ROOT") ?? "Starmap copy" }
 
 fn answer(path: str, task: u64) needs { std.sys.Fs, std.sys.Env, Web } fails { std.sys.IoError, std.Malformed } {
+    if path == "/library.json" {
+        Web.reply(task, "application/json", std.json.encode(core.library(root())?), 200)
+        return
+    }
+    let small = path.starts_with("/thumb/")
+    let wanted = if small { path["/thumb".len()..].clone() } else { path.clone() }
     let file = if path.starts_with("/editor/") && !path.contains("..") {
         "${editor_dir()?}/${path["/editor/".len()..]}"
     } else {
-        let .Some(inside) = core.file_for(root(), path) else {
+        let .Some(inside) = core.file_for(root(), wanted) else {
             Web.reply(task, "text/plain", "", 403)
             return
         }
         move inside
     }
-    Web.reply(task, core.mime(file), std.sys.Fs.read(file)?, 200)
+    if small { Web.thumb(task, file) } else { Web.reply(task, core.mime(file), std.sys.Fs.read(file)?, 200) }
 }
 
 /// The web view asks for a file.
@@ -70,6 +85,17 @@ pub fn on_request(path: [u8], task: u64) {
             }
             std.Malformed { .. } => Web.reply(task, "text/plain", "", 400)
         }
+    }
+}
+
+/// Writes the file on disk for `path` into `into` and returns its length, or 0 if the app must not touch it.
+@export("wiki_file")
+pub fn on_file(path: [u8], mut into: [u8]) -> u64 {
+    provide { std.sys.Host } {
+        let .Some(file) = core.file_for(root(), (try std.bytes.to_str(path)).ok() ?? "") else { return 0 }
+        if file.len() > into.len { return 0 }
+        for i in 0..file.len() { into[i] = file.byte(i) }
+        file.len()
     }
 }
 
@@ -92,81 +118,128 @@ pub fn on_save(path: [u8], opened: [u8], text: [u8]) -> i32 {
     }
 }
 
-fn add_folder(folder: str, mut items: Vec<Item>) needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
-    let entries = std.sys.Fs.list("${root()}/$folder")?
-    entries.sort_by { a, b => a.name.cmp(b.name) }
-    for e in entries {
-        if e.name.ends_with(".md") && !e.name.starts_with(".") {
-            items.push(Item { name: e.name[..e.name.len() - 3].clone(), path: "/$folder/${e.name}", header: false })
-        }
-    }
-}
-
-fn pages() -> Vec<Item> needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+/// The sidebar: Home, other loose pages, then one group for each folder in `Pages`, then the library.
+fn sidebar(files: Vec<core.File>) -> Vec<Item> {
     let items: Vec<Item> = []
-    add_folder("Pages", mut items)?
-    for group in ["Ships", "Technology"] {
-        items.push(Item { name: group.clone(), path: "", header: true })
-        add_folder("Pages/$group", mut items)?
+    let group = "/Pages"
+    for f in files { if f.path == HOME { items.push(Item { name: "Home", path: HOME, icon: "doc.text" }) } }
+    for f in files {
+        if !f.path.starts_with("/Pages/") || f.path == HOME { continue }
+        let name = core.name_of(f.path)
+        let folder = f.path[..f.path.len() - name.len() - ".md".len() - 1].clone()
+        if folder != group {
+            items.push(Item { name: folder["/Pages/".len()..].clone(), path: "", icon: "" })
+            group = move folder
+        }
+        items.push(Item { name: move name, path: f.path.clone(), icon: "doc.text" })
     }
+    items.push(Item { name: "Library", path: "", icon: "" })
+    items.push(Item { name: "Rendered", path: "/Pictures", icon: "photo" })
+    items.push(Item { name: "Reference", path: "/Reference", icon: "photo.on.rectangle" })
+    items.push(Item { name: "Models", path: "/Models", icon: "cube" })
+    items.push(Item { name: "Plans", path: "/Plans", icon: "map" })
     items
 }
 
-fn ink(dark: bool, alpha: f32) -> ui.Color { ui.Color.from_rgb(if dark { 0xffffff } else { 0x000000 }, alpha) }
+/// The page or the picture that is open, or the name of the list.
+fn title_of(s: State) -> str {
+    for i in s.items { if i.path == s.at { return i.name.clone() } }
+    core.name_of(s.at)
+}
+
+/// A picture, model or plan belongs to its list.
+fn is_open(i: Item, at: str) -> bool { i.path != "" && (i.path == at || at.starts_with("${i.path}/")) }
+
+/// Asks the web view and macOS for everything the window shows.
+fn refresh(mut s: State) needs { Web } {
+    let path = std.buf.filled<u8>(4096, 0)
+    let into: [u8] = std.buf.slice_mut<u8>(mut path, 0, 4096)
+    let n = Web.at(mut into)
+    let at = (try std.bytes.to_str(into[..n])).ok() ?? ""
+    if at != "" { s.at = move at }
+    s.can_back = Web.can_step(-1) == 1
+    s.can_forward = Web.can_step(1) == 1
+    s.dark = Web.is_dark() == 1
+    s.accent = Web.accent()
+}
+
+/// Black or white text and shading on the see-through sidebar. White comes out brighter there than
+/// its alpha says, so it needs less.
+fn ink(dark: bool, alpha: f32) -> ui.Color {
+    if dark { ui.Color.from_rgb(0xffffff, alpha * alpha) } else { ui.Color.from_rgb(0x000000, alpha) }
+}
+
+/// The same on the page's own background, as a solid colour, so that it matches the web page.
+fn tone(dark: bool, alpha: f32) -> ui.Color {
+    let level: f32 = if dark { 30.0 + 225.0 * alpha } else { 255.0 - 255.0 * alpha }
+    ui.Color.from_rgb(level.to_u32() * 0x010101, 1.0)
+}
+
+/// A button in the toolbar. `on` is false when there is nowhere to go.
+priv fn icon_button(mut v: ui.View<Msg>, paint: (bool, f32) -> ui.Color, dark: bool, symbol: str, label: str, msg: Msg, on: bool) {
+    let live = ui.Style { radius: 6.0, hover_bg: .Some(paint(dark, 0.06)), pressed_bg: .Some(paint(dark, 0.12)) }
+    let style = v.style(if on { live } else { ui.Style { radius: 6.0 } })
+    v.row(symbol, ui.Box { w: .Fixed(30.0), h: .Fixed(28.0), align: .Center, justify: .Center, style }) { mut v =>
+        if on {
+            v.on_click(msg)
+            v.describe_click_label(label)
+        }
+        v.system_symbol("icon", symbol, 22.0, 15.0, 0, .Color { color: paint(dark, if on { 0.6 } else { 0.2 }) })
+    }
+}
 
 fn draw(s: State, mut v: ui.View<Msg>) {
     let text = v.style(ui.Style { font: ui.Font.sized(13.0, ui.FACE_REGULAR), color: .Some(ink(s.dark, 0.85)) })
     let header = v.style(ui.Style { font: ui.Font.sized(11.0, ui.FACE_SEMIBOLD), color: .Some(ink(s.dark, 0.5)), pad: ui.Insets { left: 8.0, top: 14.0, right: 8.0, bottom: 4.0 } })
-    let title = v.style(ui.Style { font: ui.Font.sized(15.0, ui.FACE_SEMIBOLD), color: .Some(ink(s.dark, 0.85)) })
-    let button = v.style(ui.Style { radius: 6.0, hover_bg: .Some(ink(s.dark, 0.06)), pressed_bg: .Some(ink(s.dark, 0.12)) })
-    let quiet = ui.IconTint.Color { color: ink(s.dark, 0.6) }
+    let title = v.style(ui.Style { font: ui.Font.sized(15.0, ui.FACE_SEMIBOLD), color: .Some(tone(s.dark, 0.88)) })
     let tint = ui.IconTint.Color { color: ui.Color.from_rgb(s.accent, 1.0) }
     let row = ui.Style { radius: 6.0, pad: ui.Insets.xy(8.0, 0.0) }
     let plain = v.style(row)
-    let chosen = v.style(ui.Style { bg: .Some(ink(s.dark, 0.1)), ..row })
+    let chosen = v.style(ui.Style { bg: .Some(ink(s.dark, 0.11)), ..row })
     // The same colour as the page, so that the toolbar and the page look like one sheet.
-    let paper = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(if s.dark { 0x1e1e1e } else { 0xffffff }, 1.0)) })
+    let paper = v.style(ui.Style { bg: .Some(tone(s.dark, 0.0)) })
     v.row("window", ui.Box { h: .Fill }) { mut v =>
         if s.sidebar {
-            v.col("sidebar", ui.Box { w: .Fixed(SIDEBAR_W), h: .Fill, pad: ui.Insets { left: 10.0, top: TOOLBAR_H, right: 10.0, bottom: 10.0 } }) { mut v =>
-                for i in 0..s.items.len() {
-                    if s.items[i].header {
-                        v.text("h$i", s.items[i].name, header)
-                    } else {
-                        v.row_ix(i, ui.Box { h: .Fixed(28.0), align: .Center, gap: 6.0, style: if i == s.open { chosen } else { plain } }) { mut v =>
-                            v.on_click(.Open(i))
-                            v.system_symbol("icon", "doc.text", 18.0, 13.0, 0, tint)
-                            v.text("name", s.items[i].name, text)
+            v.col("sidebar", ui.Box { w: .Fixed(SIDEBAR_W), h: .Fill }) { mut v =>
+                v.row("top", ui.Box { h: .Fixed(TOOLBAR_H), align: .Center, justify: .End, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
+                    icon_button(mut v, ink, s.dark, "sidebar.leading", "Hide Sidebar", .ToggleSidebar, true)
+                }
+                v.scroll("list", ui.Box { h: .Fill, pad: ui.Insets { left: 10.0, top: 0.0, right: 10.0, bottom: 10.0 } }) { mut v =>
+                    for i in 0..s.items.len() {
+                        if s.items[i].path == "" {
+                            v.text("h$i", s.items[i].name, header)
+                        } else {
+                            v.row_ix(i, ui.Box { h: .Fixed(28.0), align: .Center, gap: 6.0, style: if is_open(s.items[i], s.at) { chosen } else { plain } }) { mut v =>
+                                v.on_click(.Open(i))
+                                v.system_symbol("icon", s.items[i].icon, 18.0, 13.0, 0, tint)
+                                v.text("name", s.items[i].name, text)
+                            }
                         }
                     }
                 }
             }
         }
         v.col("content", ui.Box { h: .Fill, style: paper }) { mut v =>
-            v.row("toolbar", ui.Box { h: .Fixed(TOOLBAR_H), align: .Center, gap: 10.0, pad: ui.Insets { left: if s.sidebar { 14.0 } else { 90.0 }, top: 0.0, right: 14.0, bottom: 0.0 } }) { mut v =>
-                v.row("toggle", ui.Box { w: .Fixed(30.0), h: .Fixed(28.0), align: .Center, justify: .Center, style: button }) { mut v =>
-                    v.on_click(.ToggleSidebar)
-                    v.system_symbol("icon", "sidebar.leading", 22.0, 15.0, 0, quiet)
-                }
-                v.text("title", s.items[s.open].name, title)
+            v.row("toolbar", ui.Box { h: .Fixed(TOOLBAR_H), align: .Center, gap: 2.0, pad: ui.Insets { left: if s.sidebar { 14.0 } else { 90.0 }, top: 0.0, right: 14.0, bottom: 0.0 } }) { mut v =>
+                if !s.sidebar { icon_button(mut v, tone, s.dark, "sidebar.leading", "Show Sidebar", .ToggleSidebar, true) }
+                icon_button(mut v, tone, s.dark, "chevron.left", "Back", .Step(-1), s.can_back)
+                icon_button(mut v, tone, s.dark, "chevron.right", "Forward", .Step(1), s.can_forward)
+                v.spacer("gap", .Fixed(8.0), .Fixed(1.0))
+                v.text("title", title_of(s), title)
             }
             v.surface("page", PAGE_SLOT, .Fill, .Fill)
         }
     }
-    v.key(ui.KeyIn.Char { ch: 's' }, ui.Mods { cmd: true, ctrl: true }, .ToggleSidebar)
 }
 
 fn on(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) needs { Web } {
     match msg {
-        .Open(i) => {
-            s.open = i
-            Web.show(s.items[i].path)
-        }
+        .Open(i) => Web.show(s.items[i].path)
+        .Step(by) => Web.step(by)
         .ToggleSidebar => { s.sidebar = !s.sidebar }
         .News => {
-            let _ = Web.news()
-            s.dark = Web.is_dark() == 1
-            s.accent = Web.accent()
+            if Web.news(if s.sidebar { 1 } else { 0 }) == 1 { s.sidebar = !s.sidebar }
+            refresh(mut s)
         }
     }
     s.settle = true
@@ -174,19 +247,17 @@ fn on(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) needs { Web } {
 
 pub fn main() -> u8 {
     provide { std.sys.Host, ui.WindowHost, Web } {
-        let items = try { pages()? } catch { std.sys.IoError { path, .. } => {
-            std.sys.Stdio.eprintln("cannot read $path")
-            return 1
-        } }
-        if items.is_empty() {
-            std.sys.Stdio.eprintln("no pages in ${root()}/Pages")
-            return 1
+        let files = try { core.library(root())? } catch {
+            std.sys.IoError { path, .. } => {
+                std.sys.Stdio.eprintln("cannot read $path")
+                return 1
+            }
+            std.Malformed { .. } => {
+                std.sys.Stdio.eprintln("a page in ${root()}/Pages is not plain text")
+                return 1
+            }
         }
-        // For checking the looks of one page.
-        let first = std.sys.Env.var("STARMAP_PAGE") ?? "Home"
-        let open: u64 = 0
-        for i in 0..items.len() { if items[i].name == first && !items[i].header { open = i } }
-        let s = State { items: move items, open, sidebar: std.sys.Env.var("STARMAP_NO_SIDEBAR") is .None, dark: Web.is_dark() == 1, accent: Web.accent() }
+        let s = State { items: sidebar(files), at: HOME, dark: Web.is_dark() == 1, accent: Web.accent() }
         let r = ui.app.Runner.open<ui.app.Main, Msg>()
         defer r.close()
         let news: i32 = -1
@@ -208,7 +279,7 @@ pub fn main() -> u8 {
         ) {
             if news < 0 && r.is_open(ui.app.MAIN) {
                 news = Web.open(r.window_handle(ui.app.MAIN))
-                Web.show(s.items[s.open].path)
+                Web.show(s.at)
                 r.wake_now()
             }
             if r.find_slot(ui.app.MAIN) is .Some(ix) {

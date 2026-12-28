@@ -1,6 +1,7 @@
 #!/bin/zsh
-# Runs every test. The editor test opens each page in the real window, changes one word in every
-# block, and saves to a throwaway copy of the pages.
+# Runs every test, on throwaway copies of the Starmap folder and in the real window. The editor test
+# opens each page, changes one word in every block and saves. The reader test follows
+# tests/reader.steps with real clicks and keys. ./test.sh --accept stores its answers as expected.
 set -eu
 cd "${0:A:h}"
 blood=${BLOOD:-$(command -v blood || echo ~/.blood/bin/blood)}
@@ -8,11 +9,26 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
 $blood test
-(cd editor && npm run -s build)
+(cd editor && npm run -s build) & page=$!
 $blood build app.main --dev -o "$tmp/wiki"
-cp -R "Starmap copy/Pages" "$tmp/Pages"
+wait $page
+export STARMAP_EDITOR=$PWD/editor/dist
+
+# The reader. cp -c shares the pictures with the original until one of them changes.
+cp -Rc "Starmap copy" "$tmp/reader"
+cp tests/Gaps.md "$tmp/reader/Pages/"
+cp tests/nosy.html "$tmp/reader/Plans/"
+echo "not a model" > "$tmp/reader/Models/no-preview.blend"
+(cd "$tmp/reader" && find . -type f -exec shasum {} + | sort) > "$tmp/before"
+STARMAP_ROOT=$tmp/reader STARMAP_STEPS=$(<tests/reader.steps) "$tmp/wiki" > "$tmp/reader.txt" || { cat "$tmp/reader.txt"; exit 1; }
+(cd "$tmp/reader" && find . -type f -exec shasum {} + | sort) | diff "$tmp/before" - || { echo "Reading changed a file"; exit 1; }
+if [[ ${1:-} == --accept ]]; then cp "$tmp/reader.txt" tests/reader.expected; fi
+diff tests/reader.expected "$tmp/reader.txt" && echo "Reader test passed, no file changed"
+
+# The editor.
+cp -Rc "Starmap copy/Pages" "$tmp/Pages"
 ln -s "$PWD/Starmap copy/Pictures" "$tmp/Pictures"
-STARMAP_ROOT=$tmp STARMAP_EDITOR=$PWD/editor/dist STARMAP_SELFTEST=1 "$tmp/wiki" > "$tmp/report.txt" || { cat "$tmp/report.txt"; exit 1; }
+STARMAP_ROOT=$tmp STARMAP_SELFTEST=1 "$tmp/wiki" > "$tmp/report.txt" || { cat "$tmp/report.txt"; exit 1; }
 
 python3 -I - "$tmp" <<'PY'
 import json, subprocess, sys

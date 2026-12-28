@@ -1,6 +1,6 @@
 # Starmap Wiki: initial specification
 
-Version 0.2, 27 December 2026. "Starmap Wiki" is a working title. Changes since 0.1: the app is written in Blood instead of Swift, with Blood's own interface library (section 6), and milestone 0 has results (section 8).
+Version 0.2, 27 December 2026. "Starmap Wiki" is a working title. Changes since 0.1: the app is written in Blood instead of Swift, with Blood's own interface library (section 6), and milestones 0 and 1 have results (section 8).
 
 ## 1. What we are building
 
@@ -291,6 +291,15 @@ An edited block takes on Milkdown's style: an uneven list, for example, becomes 
 Sidebar, pages, links, back and forward, pictures, models, plans, light and dark mode. No editing.
 
 **Pass:** Leo looks at Home, Pole cargo ship and the picture grid, and likes them. Stop here for his feedback before building the editor into the app.
+
+**Results, 27 December 2026: passed. Leo likes how it looks.**
+
+- A click selects a picture, model or plan. A double click or Return opens it, and Space opens Quick Look, as in Finder. A picture inside a page opens with one click.
+- "Copy Markdown Link" writes the link for a page inside one of the groups, such as `Pages/Ships`. In `Home.md` it needs one `../` less. Milestone 3 should correct that when a link is pasted.
+- A picture from the web is shown as a link, because the app has no network access.
+- Plans run in a closed frame. A test confirms that a script in a plan can't reach the network, the files, the app or the save command.
+- `Models/Previews` and an empty `Reference` folder exist only in the working copy so far.
+- Not tried by hand yet: the pinch zoom in the picture viewer and the two-finger swipe for back and forward.
 
 ### 2. Safe editing
 

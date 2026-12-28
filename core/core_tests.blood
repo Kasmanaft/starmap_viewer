@@ -22,3 +22,37 @@ test "a save never overwrites a page that changed on disk" {
         assert std.sys.Fs.list(dir.path())?.len() == 1
     }
 }
+
+test "links are read from text, lists, tables and pictures, but not from code" {
+    let page = "# A [b](b.md)\n\n- one [c](../c%20d.md)\n\n| x | y |\n|---|---|\n| [`e`](e.blend) | ![f](f.png) |\n\n`[no](no.md)`\n\n```\n[no](no.md)\n```\n"
+    assert std.text.join(links(page), " ") == "b.md ../c%20d.md e.blend f.png"
+}
+
+test "a link points to a file inside the folder" {
+    let from = "/Pages/Ships/Pole cargo ship.md"
+    assert target(from, "../Technology/Star%20gates.md") == Option.Some("/Pages/Technology/Star gates.md")
+    assert target(from, "../../Pictures/a.png#x") == Option.Some("/Pictures/a.png")
+    assert target(from, "../../../../etc/passwd") is .None
+    assert target(from, "https://example.com/a.md") is .None
+    assert target(from, "#size") is .None
+}
+
+test "the library lists each kind of file and the pages that use it" {
+    provide { std.sys.Host } {
+        let dir = std.test.TempDir.with_prefix("starmap")?
+        defer std.test.TempDir.close_quiet(move dir)
+        let root = dir.path().clone()
+        for sub in ["Pages/Ships", "Models/Previews", "Pictures/Scout", "Drafts"] { std.sys.Fs.make_dir_all("$root/$sub")? }
+        std.sys.write_text("$root/Pages/Home.md", "[Scout](Ships/Scout.md) [again](Ships/Scout.md) [gone](Gone.md)\n")?
+        std.sys.write_text("$root/Pages/Ships/Scout.md", "[me](Scout.md) ![s](../../Pictures/Scout/s.png) [m](../../Models/scout.blend)\n")?
+        for other in ["Models/scout.blend", "Models/scout.blend1", "Models/Previews/scout.png", "Pictures/Scout/s.png", "Pictures/Scout/.DS_Store", "Drafts/x.md"] {
+            std.sys.write_text("$root/$other", "12345")?
+        }
+        let files = library(root)?
+        let seen: Vec<str> = []
+        for f in files { seen.push("${f.path}<${std.text.join(f.used_by, ",")}") }
+        assert std.text.join(seen, " ") == "/Pages/Home.md< /Pages/Ships/Scout.md</Pages/Home.md /Pictures/Scout/s.png</Pages/Ships/Scout.md /Models/scout.blend</Pages/Ships/Scout.md"
+        assert files[3].preview == "/Models/Previews/scout.png" && files[3].size == 5
+        assert name_of(files[3].path) == "scout"
+    }
+}

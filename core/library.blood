@@ -1,0 +1,132 @@
+/// Everything in the Starmap folder that the app shows, and which pages link to it.
+namespace core
+
+/// One page, picture, model or plan.
+@derive(std.Json)
+pub struct File {
+    /// From the Starmap folder, such as `/Models/scout-ship.blend`.
+    pub path: str
+    pub size: u64
+    /// When it last changed, in milliseconds since 1970.
+    pub changed: i64
+    /// The picture that shows what a model looks like, or empty.
+    pub preview: str
+    /// The pages that link to it.
+    pub used_by: Vec<str>
+}
+
+priv const PICTURES: [str; 7] = [".png", ".jpg", ".jpeg", ".gif", ".webp", ".heic", ".tiff"]
+
+/// True if the app shows a file with this name in this folder.
+fn belongs(folder: str, name: str) -> bool {
+    let low = name.lower()
+    match folder {
+        "Pages" => low.ends_with(".md")
+        "Models" => low.ends_with(".blend")
+        "Plans" => low.ends_with(".html")
+        _ => {
+            for ending in PICTURES { if low.ends_with(ending) { return true } }
+            false
+        }
+    }
+}
+
+/// The part of a path after the last slash, without its ending.
+pub fn name_of(path: str) -> str {
+    let parts = path.split("/")
+    let file = parts[parts.len() - 1]
+    let bits = file.split(".")
+    if bits.len() < 2 { return file.clone() }
+    file[..file.len() - bits[bits.len() - 1].len() - 1].clone()
+}
+
+fn add(root: str, folder: str, dir: str, mut files: Vec<File>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let entries = std.sys.Fs.list("$root$dir")?
+    entries.sort_by { a, b => a.name.lower().cmp(b.name.lower()) }
+    // Files first, then subfolders, so that a page above the groups stays above them.
+    for e in entries {
+        if e.name.starts_with(".") || e.kind is .Dir || !belongs(folder, e.name) { continue }
+        let path = "$dir/${e.name}"
+        let st = std.sys.Fs.stat("$root$path")?
+        let shown = "/Models/Previews/${name_of(path)}.png"
+        let preview = if folder == "Models" && std.sys.Fs.exists("$root$shown")? { move shown } else { "" }
+        files.push(File { path: move path, size: st.len, changed: st.modified.ns / 1_000_000, preview: move preview, used_by: [] })
+    }
+    for e in entries {
+        if e.kind is .Dir && !e.name.starts_with(".") { add(root, folder, "$dir/${e.name}", mut files)? }
+    }
+}
+
+// Parts of a page that was already read as text, so they are always valid.
+fn text_of(part: [u8]) -> str { (try std.bytes.to_str(part)).ok() ?? "" }
+
+/// Every link and picture address in a page, as written.
+pub fn links(text: str) -> Vec<str> {
+    let found: Vec<str> = []
+    md.parse_events(text, .Gfm) { batch, mut inlines =>
+        for block in batch.events {
+            match block {
+                .Heading { text: span, .. } => collect(mut inlines, span.slice(batch.text), false, mut found)
+                .Para { text: span, .. } => collect(mut inlines, span.slice(batch.text), false, mut found)
+                .Table { text: span, .. } => {
+                    let cells: Vec<md.Span> = []
+                    for line in text_of(span.slice(batch.text)).split("\n") {
+                        md.split_table_row(line, mut cells)
+                        for cell in cells { collect(mut inlines, cell.slice(line), true, mut found) }
+                    }
+                }
+                _ => ()
+            }
+        }
+    }
+    found
+}
+
+fn collect(mut inlines: md.Inlines, text: [u8], cell: bool, mut found: Vec<str>) {
+    if cell { inlines.parse_cell(text) { ev => keep(ev, mut found) } } else { inlines.parse(text) { ev => keep(ev, mut found) } }
+}
+
+fn keep(ev: md.Inline, mut found: Vec<str>) {
+    match ev {
+        .Link { dest, .. } | .Image { dest, .. } => found.push(text_of(dest))
+        _ => ()
+    }
+}
+
+/// The file a link in the page `from` points to, or `.None` for a web address or a place in the same page.
+pub fn target(from: str, link: str) -> Option<str> {
+    let cut = link.split("#")[0].split("?")[0].clone()
+    if cut == "" || cut.starts_with("/") || cut.split("/")[0].contains(":") { return .None }
+    let parts: Vec<str> = []
+    for p in from.split("/") { if p != "" { parts.push(p.clone()) } }
+    if !parts.is_empty() { parts.truncate(parts.len() - 1) }
+    for p in cut.split("/") {
+        let step = ""
+        std.enc.push_percent_decode_lossy(mut step, p)
+        if step == ".." {
+            if parts.is_empty() { return .None }
+            parts.truncate(parts.len() - 1)
+        } else if step != "." && step != "" { parts.push(move step) }
+    }
+    .Some("/${std.text.join(parts, "/")}")
+}
+
+/// Lists the whole folder. A folder that doesn't exist is empty.
+pub fn library(root: str) -> Vec<File> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let files: Vec<File> = []
+    for folder in FOLDERS {
+        if std.sys.Fs.exists("$root/$folder")? { add(root, folder, "/$folder", mut files)? }
+    }
+    let at: Map<str, u64> = Map.new()
+    for i in 0..files.len() { at.insert(files[i].path.clone(), i) }
+    for i in 0..files.len() {
+        if !files[i].path.starts_with("/Pages/") { continue }
+        let page = files[i].path.clone()
+        for link in links(std.sys.Fs.read_text("$root$page")?) {
+            let .Some(to) = target(page, link) else { continue }
+            let .Some(n) = (try at.get(to)).ok() else { continue }
+            if n != i && !files[n].used_by.contains(page) { files[n].used_by.push(page.clone()) }
+        }
+    }
+    files
+}

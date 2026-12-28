@@ -1,0 +1,72 @@
+js wiki.here()
+click a[href*="Pole%20cargo"]
+wait 0.5
+js [wiki.here(), !!document.querySelector('.caption')]
+js scrollTo(0, 255) ?? scrollY
+wait 0.3
+click .picture img
+wait 0.5
+js [wiki.here(), document.querySelector('.facts').textContent]
+key right
+wait 0.5
+js wiki.here()
+key escape
+wait 0.5
+js [wiki.here(), scrollY]
+click 249,26
+wait 0.5
+js wiki.here()
+click 281,26
+wait 0.5
+js [wiki.here(), scrollY]
+key h cmd+shift
+wait 0.5
+js wiki.here()
+click 100,416
+wait 0.5
+js [wiki.here(), document.querySelectorAll('.cell').length]
+key down
+key right
+key down
+js document.querySelector('[aria-selected=true]').dataset.path
+key return
+wait 0.4
+js wiki.here()
+key [ cmd
+wait 0.4
+js [wiki.here(), document.querySelector('[aria-selected=true]').dataset.path]
+right .cell:nth-child(2)
+key c cmd+alt
+key r cmd+shift
+click 100,472
+wait 0.4
+js [wiki.here(), document.querySelectorAll('.row').length, [...document.querySelectorAll('.row img')].every(i => i.naturalWidth)]
+double .row:nth-child(3) .name
+key space
+wait 0.7
+focus
+key down
+js document.querySelector('[aria-selected=true]').dataset.path
+key space
+wait 0.7
+focus
+key down
+js document.querySelector('[aria-selected=true]').dataset.path
+click 100,444
+wait 0.5
+js [wiki.here(), document.querySelector('main').textContent]
+js wiki.go('/Pages/Gaps.md')
+wait 0.5
+js [...document.querySelectorAll('.missing')].map(e => [e.textContent, e.title])
+js [...document.querySelectorAll('.picture img')].map(i => i.naturalWidth)
+click .missing
+click a[href^="https"]
+click a[href$=".blend"]
+js wiki.here()
+js addEventListener('message', e => { window.nosy = e.data }) ?? 'listening'
+click a[href$="nosy.html"]
+wait 0.5
+js [wiki.here(), window.nosy]
+js wiki.go('/Pages/Gone.md')
+wait 0.4
+js document.querySelector('main').textContent
