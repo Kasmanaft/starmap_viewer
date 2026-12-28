@@ -379,27 +379,15 @@ Proofreading settings, inspector, keyboard, VoiceOver, app icon, and installing 
 Export the seven documents from the Claude project (`claude/*.md`) into `Pages`. That is a separate step from building the app, but milestone 0 needs them.
 
 - Turn each "Related documents" list into real links.
-- Replace Krea links with the local pictures below.
+- Replace Krea links with the local pictures.
 - Replace the names of Blender files with links to `Models`.
 - Turn "Still open" items into checkboxes.
 - Write `Home.md`: a short introduction, plus links to every page.
 - Afterwards, `Pages` is the main copy. The Notion and Claude project copies become backups.
 
-### Approved pictures to download from Krea
+### Approved pictures
 
-These nine are not in the folder yet. Base address: `https://app-uploads.krea.ai/public/`
-
-| Save in `Pictures/` as | Address ending |
-|---|---|
-| `Constructor ship/constructor-ship-coasting-approved.png` | `fa039999-03eb-4428-8cd1-18295cc52f34-3839b0e0999a0a8bb7e76e629007d461-image.png` |
-| `Star gate/constructor-ship-building-gate-approved.png` | `18dc6c6d-2b76-4ee1-8d39-01ba1e21e5cc-5beb0fb1c0775937eea5d3da7015db91-image.png` |
-| `Star gate/cargo-ship-at-gate-approved.png` | `8275510e-ff38-4959-be7f-2407e88604aa-97649820527cc609c93fe4239cdea419-image.png` |
-| `Star gate/xl-cargo-ship-at-gate-approved.png` | `8309ffed-8737-4cae-aefc-7f1377d55533-b7fe59dd1ed02f5921c058b464ddd0c0-image.png` |
-| `Shuttle/shuttle-ross-128-b-approved.png` | `10acdf06-9c5a-487b-88d0-05a5d6a9ac13-81d78c123622f5acdc894a5264aaa87a-image.png` |
-| `Containers and base/container-pressurized-approved.png` | `a50a8aef-d0f4-4673-a00a-662f5a697b24-4bca25f8aef692c36fbf80ebbe00f109-image.png` |
-| `Containers and base/container-shelter-approved.png` | `96db1f01-2433-45dd-bb34-05a0eae4a24b-1179f4dbf51d0a360300ebd0884fde14-image.png` |
-| `Containers and base/container-unpressurized-approved.png` | `87bdffa1-a57b-4ea0-8a06-96aafbc6fc4c-bfc359718a10027affa31c539d6e0575-image.png` |
-| `Containers and base/base-ross-128-b-approved.png` | `0be07ac7-7778-4d4b-96ca-1da11baed302-9e96aefd29d728acc4d27dd693c68362-image.png` |
+Nine approved pictures were made in Krea and are now in `Pictures`, with names that end in `-approved.png`.
 
 Do not import the old grey scout picture. The scout has no approved picture yet, but ten current renders are in `Pictures/Scout`.
 
