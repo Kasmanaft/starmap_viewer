@@ -443,9 +443,9 @@ fn toggle_sidebar(mut s: State) needs { Web } {
 fn window_kind(s: State) -> ui.app.WindowKind needs { Web } {
     let known = Web.window(2) > 0.0
     .Standard {
-        initial_size: if known { ui.app.Size { w: Web.window(2), h: Web.window(3) } } else { ui.app.Size { w: 1080.0, h: 760.0 } }
+        initial_size: if known { ui.Size { w: Web.window(2), h: Web.window(3) } } else { ui.Size { w: 1080.0, h: 760.0 } }
         initial_origin: if known { .Some(ui.app.Point { x: Web.window(0), y: Web.window(1) }) } else { .None }
-        min: .Some(ui.app.Size { w: if s.inspector { 860.0 } else { 640.0 }, h: 400.0 })
+        min: .Some(ui.Size { w: if s.inspector { 860.0 } else { 640.0 }, h: 400.0 })
         toolbar: .Unified { sidebar_w: if s.sidebar { sidebar_width(s) } else { 0.0 } }
     }
 }

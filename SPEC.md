@@ -227,7 +227,7 @@ Every action is also in the menu bar. Support VoiceOver labels, full keyboard na
 
 | Part | Choice | Reason |
 |---|---|---|
-| App | **Blood** 0.0.25, with its `ui` library for the window, sidebar and toolbar | Leo wants to use it |
+| App | **Blood** 0.0.26, with its `ui` library for the window, sidebar and toolbar | Leo wants to use it |
 | Mac features | A few small Objective-C files | Blood's library has no web view, Quick Look or custom menus |
 | Editor | A ProseMirror-based editor in a `WKWebView`, bundled with the app | Good WYSIWYG tables and lists are very hard to build natively |
 | Editor library | **Milkdown** | Won the test in milestone 0 |
@@ -235,7 +235,7 @@ Every action is also in the menu bar. Support VoiceOver labels, full keyboard na
 | Target | Apple silicon, macOS 15 or later | Leo's Mac has Apple silicon and macOS 27 |
 | Distribution | Built locally and signed to run on this Mac. No App Store, no sandbox | Personal tool |
 
-**Blood is young.** Version 0.0.25 is an early preview and later versions may not run this code, so `workspace.blood` names the exact version. Upgrade on purpose, and run every test afterwards. The file rules and the editor don't depend on Blood's interface library, so the window can be replaced without losing them.
+**Blood is young.** Version 0.0.26 is an early preview and later versions may not run this code, so `workspace.blood` names the exact version. Upgrade on purpose, and run every test afterwards. The file rules and the editor don't depend on Blood's interface library, so the window can be replaced without losing them.
 
 **Structure:** keep file handling, link handling and search in a separate Blood package (`core`) with no interface code, so they can be tested alone. The editor knows nothing about files: Blood sends it Markdown, and it sends back changed Markdown.
 

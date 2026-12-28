@@ -27,7 +27,7 @@ echo "# Home" > ~/Starmap/Pages/Home.md
 
 ### 2. Install the app
 
-You need macOS 15 or later on Apple silicon, the Xcode command line tools, Node, [Blood](https://github.com/anomalyco/blood) 0.0.25 and LLVM 20 (`brew install llvm@20`).
+You need macOS 15 or later on Apple silicon, the Xcode command line tools, Node, [Blood](https://github.com/anomalyco/blood) 0.0.26 and LLVM 20 (`brew install llvm@20`).
 
 ```sh
 git clone https://github.com/kasmanaft/starmap_viewer.git
